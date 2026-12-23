@@ -566,7 +566,7 @@ One thing runs only on GitHub, and it is not a gate either: the **emulator tests
 checkout's templates to AWS's emulator in Docker and run its handlers with scripted
 model answers. The workflow is path-filtered to the files that can change its result, so
 its context can never be a required check, and it is absent from `SHARED_GATES`
-(footnote ⁷ in the same file).
+(footnote ⁸ in the same file).
 
 ### The advisory AI review runs on both platforms
 

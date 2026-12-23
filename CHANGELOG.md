@@ -5,6 +5,10 @@ SPDX-License-Identifier: MIT-0
 
 ## [Unreleased]
 
+### Added
+
+- **End-to-end tests that run on your machine, with no AWS account.** `make emulator-test` deploys the checkout's templates to a pinned release of [AWS's emulator](https://github.com/aws/aws-emulator) in Docker, runs the checkout's handlers and workflow with scripted model answers, and checks documents from upload to results, sign-in, the CLI and the web UI. Each run writes a JSON verdict that names a failure's workflow state, input and traceback. The tests are grouped by area, with a guide to adding one in [`emulator-tests/CLAUDE.md`](emulator-tests/CLAUDE.md), and GitHub runs them as an advisory check. **Action:** none; contributors can read [Emulator tests](docs/testing.md#8-emulator-tests), including what a pass does not prove.
+
 ### Changed
 
 - **The marketplace catalog lists Monitor (Beta) and Auto Optimizer (Beta) at 0.2.0, installable on Terraform deployments.** Both entries now declare `hostValueSources: [exports, ssm]`, so a host installs them reading its values from Parameter Store, and on a Terraform deployment the web UI offers their published Terraform modules ([Feature Platform developer guide](docs/feature-platform-developer-guide.md)).
