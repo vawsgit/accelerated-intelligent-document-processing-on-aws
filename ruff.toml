@@ -199,6 +199,8 @@ known-first-party = ["idp_common", "idp_cli", "idp_sdk", "idp_feature_sdk", "idp
 # new gate-test directory fails closed and its author makes the same decision.
 "scripts/tests/**" = ["TID251"]
 "scripts/sdlc/tests/**" = ["TID251"]
+# The emulator tests' harness publishes the way `idp-cli publish` does, to an emulator.
+"emulator-tests/harness/**" = ["TID251"]
 
 [format]
 # Files `ruff format` has never been run over, because the tree holding them was

@@ -1375,6 +1375,26 @@ api-test-static: ## Static RBAC/authorization scan of all API operations (no AWS
 	@echo "Checking the dispatcher's required-groups manifest against the expectations file..."
 	$(PYTHON) scripts/sdlc/generate_api_rbac_manifest.py --check
 
+##@ Emulator tests (Docker, no AWS account)
+# End-to-end tests of this checkout's templates and handlers against AWS's emulator:
+# emulator-tests/CLAUDE.md says what they are and how to add one. GitHub runs them as an
+# advisory check (.github/workflows/emulator-tests.yml); they are not a gate.
+EMULATOR_TEST_BROWSERS := $(CURDIR)/scratch/emulator-tests-browsers
+EMULATOR_PYTEST = $(PYTEST_HERMETIC) -c emulator-tests/pytest.ini emulator-tests
+.PHONY: emulator-test emulator-test-list emulator-test-browser emulator-test-stop
+emulator-test: ## Run the emulator tests (needs Docker; ONLY=<theme>, <scenario> or <theme>/<scenario>; KEEP=1 leaves the stack for the next run)
+	$(EMULATOR_PYTEST) $(if $(ONLY),--only "$(ONLY)",) $(if $(KEEP),--keep,)
+
+emulator-test-list: ## List the emulator tests' themes and scenarios
+	@$(EMULATOR_PYTEST) --scenarios
+
+emulator-test-browser: ## Install the browser the emulator tests' web_ui theme needs, under scratch/
+	$(PIP) install -r emulator-tests/requirements-browser.txt
+	PLAYWRIGHT_BROWSERS_PATH="$(EMULATOR_TEST_BROWSERS)" $(RUN_FIRST_PARTY) -m playwright install --only-shell chromium
+
+emulator-test-stop: ## Remove the emulator that KEEP=1 left running
+	docker rm --force --volumes idp-emulator-tests
+
 ##@ Stack tests (stacktest-*: run against / deploy a live stack, manual)
 # One family for every test that exercises a REAL deployed stack (as opposed to
 # the offline unit suites under `make test`). These run OUTSIDE the CI pipeline
