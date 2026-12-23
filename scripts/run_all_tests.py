@@ -350,6 +350,33 @@ QUARANTINE = {
         "stack; run by hand, excluded from pytest collection by "
         "lib/idp_common_pkg/pytest.ini's norecursedirs."
     ),
+    # The emulator tests, one entry per theme folder. They deploy the templates to AWS's
+    # emulator in Docker, so they run with `make emulator-test`. A new theme needs its own
+    # entry; emulator-tests/CLAUDE.md lists what else it needs.
+    "emulator-tests/access": (
+        "Needs the AWS emulator in Docker; run by `make emulator-test ONLY=access`. "
+        "Covers who can sign in and what the REST API answers."
+    ),
+    "emulator-tests/cli": (
+        "Needs the AWS emulator in Docker; run by `make emulator-test ONLY=cli`. "
+        "Covers idp-cli against a running stack."
+    ),
+    "emulator-tests/ingest": (
+        "Needs the AWS emulator in Docker; run by `make emulator-test ONLY=ingest`. "
+        "Covers from an upload to a started workflow."
+    ),
+    "emulator-tests/install": (
+        "Needs the AWS emulator in Docker; run by `make emulator-test ONLY=install`. "
+        "Covers what the deployed stack holds."
+    ),
+    "emulator-tests/processing": (
+        "Needs the AWS emulator in Docker; run by `make emulator-test ONLY=processing`. "
+        "Covers the document workflow."
+    ),
+    "emulator-tests/web_ui": (
+        "Needs the AWS emulator in Docker; run by `make emulator-test ONLY=web_ui`. "
+        "Covers the browser, which also needs Node and Playwright."
+    ),
 }
 
 

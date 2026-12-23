@@ -149,6 +149,10 @@ that runs a model.
 - [ ] Class-based test organization with `setup_method`
 - [ ] Test files mirror module structure in `tests/unit/`
 - [ ] Integration tests tagged with `@pytest.mark.integration`
+- [ ] Changed how two or more services or functions work together (an event, a queue, a
+      workflow state, a value one step writes and another reads)? → an emulator test
+      covers it, in the theme [emulator-tests/CLAUDE.md](../../../emulator-tests/CLAUDE.md)
+      names
 - [ ] Config library validation tests pass: `make test-config-library`
 
 ### A green test says nothing until you have seen it red

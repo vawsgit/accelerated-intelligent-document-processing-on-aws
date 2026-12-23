@@ -393,6 +393,11 @@ GATES_DELIBERATELY_OUT_OF_CI = {
         "which it is, and which nobody working in the tree can change. What would "
         "make it gateable is the SETTING changing, not any work in this repo."
     ),
+    "emulator-test": (
+        "Runs the templates and handlers against AWS's emulator in Docker. GitHub runs "
+        "it in the advisory `emulator_tests` job, and GitLab does not: as a gate it "
+        "would block merges on a defect of the emulator, with no change to the code."
+    ),
     "check-build-tools": (
         "Reports the publishing toolchain installed on the machine it runs on "
         "(Docker, buildx, the idp-publish builder, Node, uv); it reads nothing in the "

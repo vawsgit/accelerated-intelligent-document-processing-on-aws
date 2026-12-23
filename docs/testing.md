@@ -34,6 +34,7 @@ record of its last run.
 | [5. Integration smoke suite](#5-integration-smoke-suite-ci-only) | **yes** | ⚠️ GitLab **scheduled** (primary suite nightly) + manual button — not a merge gate | pipeline `integration_tests` |
 | [6. Live-stack tiers](#6-live-stack-tiers-manual-plus-the-weekly-probe-schedule) | **yes** | ❌ manual, except the ZAP DAST and deploy-variant rows (GitLab weekly schedule, while it is active) | see the table |
 | [7. Benchmarks](#7-benchmarks) | **yes** | ❌ manual | `make benchmark-release` |
+| [8. Emulator tests](#8-emulator-tests) | no, but needs Docker | ⚠️ GitHub, advisory, when a file they use changes | `make emulator-test` |
 
 `make test` and `make lint` are the two commands to run before opening a pull
 request. `make all` is both.
@@ -167,6 +168,12 @@ that exists and never runs is otherwise indistinguishable from one that passes:
 | `samples/lambda-hook-inference/GENAIIDP-chandra-ocr-hook` | `test_local.py` is a manual local-run script and collects zero pytest tests (measured) |
 | `lib/idp_sdk/idp_sdk/_core` | source, not tests: `test_studio_processor.py` is the Test Studio processor module, which the `test_` prefix makes look like a suite |
 | `lib/idp_common_pkg/manual_tests/agents` | operator-run scripts, not a suite: each one drives real Bedrock, Athena or DynamoDB against a deployed stack and bills model calls. Run by hand (`python manual_tests/agents/test_analytics.py -q "…"`); `norecursedirs` in `lib/idp_common_pkg/pytest.ini` keeps a bare `pytest` from collecting them |
+| `emulator-tests/access` | an [emulator test](#8-emulator-tests) theme: sign-in and the REST API. Needs Docker, so `make emulator-test ONLY=access` runs it |
+| `emulator-tests/cli` | an [emulator test](#8-emulator-tests) theme: `idp-cli` against a running stack. Needs Docker, so `make emulator-test ONLY=cli` runs it |
+| `emulator-tests/ingest` | an [emulator test](#8-emulator-tests) theme: from an upload to a started workflow. Needs Docker, so `make emulator-test ONLY=ingest` runs it |
+| `emulator-tests/install` | an [emulator test](#8-emulator-tests) theme: what the deployed stack holds. Needs Docker, so `make emulator-test ONLY=install` runs it |
+| `emulator-tests/processing` | an [emulator test](#8-emulator-tests) theme: the document workflow. Needs Docker, so `make emulator-test ONLY=processing` runs it |
+| `emulator-tests/web_ui` | an [emulator test](#8-emulator-tests) theme: the browser. Needs Docker, so `make emulator-test ONLY=web_ui` runs it |
 
 Adding an exclusion, or lifting one of these, fails that guard until this table and
 the registry agree — it is checked in both directions, so a row that outlives the
@@ -813,6 +820,63 @@ Start at the [Benchmarking Guide](./benchmarking/index.md); read
 `benchmarks/matrices/METHODOLOGY.md` before writing down a number, and the
 [`run-benchmarks`](https://github.com/aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws/blob/develop/.claude/skills/run-benchmarks/SKILL.md)
 procedure before running one.
+
+## 8. Emulator tests
+
+The emulator tests run this checkout's templates and handlers together on your machine,
+with no AWS account. They deploy the templates to
+[AWS's emulator](https://github.com/aws/aws-emulator) in Docker, put documents through the
+stack, and check what comes out. Use them when a change affects how services and functions
+work together: an event, a queue, a workflow state, or a value one step writes and another
+reads.
+
+```bash
+make emulator-test                                # everything
+make emulator-test ONLY=processing                # one theme
+make emulator-test ONLY=processing/direct_upload  # one scenario
+make emulator-test-list                           # what there is to run
+make emulator-test ONLY=processing KEEP=1         # leave the stack for the next run
+make emulator-test-stop                           # remove a stack KEEP=1 left
+```
+
+You need Docker, and the Python environment from `make setup-venv`. The `web_ui` theme also
+needs Node 26 and the browser that `make emulator-test-browser` installs. Without them its
+tests are reported as not run, not as passed.
+
+A full run took between 3:36 and 6:12 minutes on an Apple silicon laptop in December 2026.
+The first run also builds the emulator's image.
+
+Three things stand in for AWS's own:
+
+- **Functions.** The emulator runs no container images. Each function there passes its event
+  to the real handler, which runs from your checkout with the function's own environment
+  variables and role.
+- **Models.** Every model call goes through the [Lambda hook](./lambda-hook-inference.md) to
+  a fake that answers from the scenario's file. It ignores the prompt text.
+- **What the emulator gets wrong.** The tests change a few template settings the emulator
+  cannot handle.
+
+Each run writes `scratch/emulator-tests/verdict.json`. It lists every substitution, and for
+a failure it names the workflow state, its input, and the handler's traceback.
+
+GitHub runs these tests on a pull request that changes a file they use. The result is
+advisory. [`emulator-tests/CLAUDE.md`](https://github.com/aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws/blob/develop/emulator-tests/CLAUDE.md) says when to add a
+test, which theme it belongs to and how to write it.
+
+### What a pass does not prove
+
+| Not proved | What covers it |
+|---|---|
+| A function's image, the packages in it, and its delivery to the stack | `make images-smoke`, and the [integration suite](#5-integration-smoke-suite-ci-only) |
+| Permissions. The emulator checks each role's grants, but not every condition, and its rules are not AWS's own | The integration suite |
+| A function's memory, timeout and cold start | The integration suite |
+| The quality of a model's answers, and the text of a prompt | [Benchmarks](#7-benchmarks) |
+| Textract on scans and dense pages | Benchmarks, and the integration suite |
+| Blueprint mode, the document knowledge base and the sample datasets | The integration suite |
+| The decision engine of case workflows, which is Java | `make dmn-engine-test` |
+| Chat replies, which stream from a function URL | The [UX test](#the-ux-review-and-recording-it) |
+| The buckets' cross-origin rules, and the limits in the signed upload form | The UX test |
+| An upgrade from an earlier release | The [upgrade test](#6-live-stack-tiers-manual-plus-the-weekly-probe-schedule) |
 
 ## Where results are recorded
 
