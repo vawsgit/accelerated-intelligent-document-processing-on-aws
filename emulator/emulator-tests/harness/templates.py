@@ -20,13 +20,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-INTERNAL = Path(__file__).resolve().parents[2]
+EMULATOR = Path(__file__).resolve().parents[2]
 #: The checkout under test. The Makefile names it.
-REPO = Path(os.environ.get("IDP_CHECKOUT") or INTERNAL.parent).resolve()
+REPO = Path(os.environ.get("IDP_CHECKOUT") or EMULATOR.parents[1]).resolve()
 #: What a run reports, in the checkout under test, which ignores its ``scratch/``.
 WORK = REPO / "scratch" / "emulator-tests"
 #: What the runs for every checkout share: one emulator runs at a time on a machine.
-SHARED = INTERNAL / "scratch"
+SHARED = EMULATOR / "scratch"
 sys.path[:0] = [
     str(REPO / path) for path in ("scripts", "lib/idp_sdk", "terraform/translator")
 ]

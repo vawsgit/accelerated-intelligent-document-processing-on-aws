@@ -24,14 +24,14 @@ Otherwise use the tier that answers the question sooner or better:
 
 | The change is about | Use |
 |---|---|
-| Logic inside one function or one `idp_common` module | A unit test beside the code ([testing rules](../../.claude/rules/testing.md)) |
-| The quality of a model's answers, or the text of a prompt | [Benchmarks](../../.claude/skills/run-benchmarks/SKILL.md), because the fake model ignores prompts |
+| Logic inside one function or one `idp_common` module | A unit test beside the code ([testing rules](../../../.claude/rules/testing.md)) |
+| The quality of a model's answers, or the text of a prompt | [Benchmarks](../../../.claude/skills/run-benchmarks/SKILL.md), because the fake model ignores prompts |
 | A function's image or its installed packages | `make images-smoke` |
 | Which group may call which API operation | `make api-test-static`, then `make api-test` |
-| How a screen looks or reads | [The UX test](../../.claude/skills/ux-test/SKILL.md) |
+| How a screen looks or reads | [The UX test](../../../.claude/skills/ux-test/SKILL.md) |
 | Lambda memory and timeouts, Blueprint mode, real Textract or Bedrock | The GitLab `integration_tests` deployment |
 
-[docs/testing.md](../../docs/testing.md) describes the other tiers.
+[docs/testing.md](../../../docs/testing.md) describes the other tiers.
 
 ## Where it goes
 
@@ -108,21 +108,21 @@ member is the function's template and logical ID, for example
 ## Run the tests
 
 You need Docker. Run `emulator-setup` once: it creates the Python environment and installs
-a browser, both inside `internal/`. The first test run also builds the emulator's image. The
-`web_ui` theme needs Node 26, on the path or installed with nvm. Without it those tests are
-reported as not run.
+a browser, both inside `internal/emulator/`. The first test run also builds the emulator's
+image. The `web_ui` theme needs Node 26, on the path or installed with nvm. Without it
+those tests are reported as not run.
 
 Run these from the root of the checkout to test. From a worktree, give the full path to
-`internal/Makefile`.
+`internal/emulator/Makefile`.
 
 ```bash
-make -f internal/Makefile emulator-setup                               # once
-make -f internal/Makefile emulator-test                                # everything
-make -f internal/Makefile emulator-test ONLY=processing                # one theme
-make -f internal/Makefile emulator-test ONLY=processing/direct_upload  # one scenario
-make -f internal/Makefile emulator-test ONLY=processing KEEP=1         # keep the stack
-make -f internal/Makefile emulator-test-list                           # what there is to run
-make -f internal/Makefile emulator-test-stop                           # remove a kept stack
+make -f internal/emulator/Makefile emulator-setup                               # once
+make -f internal/emulator/Makefile emulator-test                                # everything
+make -f internal/emulator/Makefile emulator-test ONLY=processing                # one theme
+make -f internal/emulator/Makefile emulator-test ONLY=processing/direct_upload  # one scenario
+make -f internal/emulator/Makefile emulator-test ONLY=processing KEEP=1         # keep the stack
+make -f internal/emulator/Makefile emulator-test-list                           # what there is to run
+make -f internal/emulator/Makefile emulator-test-stop                           # remove a kept stack
 ```
 
 A full run takes about four to six minutes. With `KEEP=1`, a run reuses the deployed stack
@@ -170,12 +170,12 @@ Use an existing theme if one fits. If none does:
 2. Write `<theme>/CLAUDE.md`: what belongs in it, and what goes elsewhere.
 3. Add the theme's row to the first table under "Where it goes", and remove its reserved
    row.
-4. Run `make -f internal/Makefile emulator-check`.
+4. Run `make -f internal/emulator/Makefile emulator-check`.
 
 ## Layout
 
 ```text
-internal/
+internal/emulator/
   Makefile                 the targets above
   checks/                  tests of the harness and of this layout, without Docker
   emulator-tests/
@@ -191,4 +191,4 @@ internal/
       data/<scenario>/     profile.yaml, answers.yaml, <document>.txt (optional)
 ```
 
-Run `make -f internal/Makefile emulator-check` after a change to the harness or the folders.
+Run `make -f internal/emulator/Makefile emulator-check` after a change to the harness or the folders.

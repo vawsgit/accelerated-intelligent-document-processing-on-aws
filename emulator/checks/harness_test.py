@@ -22,8 +22,8 @@ import boto3
 import pytest
 from moto import mock_aws
 
-INTERNAL = Path(__file__).resolve().parents[1]
-EMULATOR_TESTS = INTERNAL / "emulator-tests"
+EMULATOR = Path(__file__).resolve().parents[1]
+EMULATOR_TESTS = EMULATOR / "emulator-tests"
 sys.path.insert(0, str(EMULATOR_TESTS))
 
 from harness import conditions, documents, emulator, stack, verdict  # noqa: E402
@@ -494,7 +494,7 @@ def _emulator_pytest(*arguments: str) -> subprocess.CompletedProcess[str]:
         text=True,
         # No Docker on this path: a run that got as far as the emulator would say so.
         env={"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"},
-        cwd=INTERNAL,
+        cwd=EMULATOR,
     )
 
 
@@ -530,5 +530,5 @@ def test_a_name_selects_its_scenarios(only: str, pattern: str):
 
 
 def test_the_stop_target_names_the_tests_container():
-    recipe = (INTERNAL / "Makefile").read_text().split("\nemulator-test-stop:")[1]
+    recipe = (EMULATOR / "Makefile").read_text().split("\nemulator-test-stop:")[1]
     assert recipe.split("\n")[1].split()[-1] == emulator.CONTAINER

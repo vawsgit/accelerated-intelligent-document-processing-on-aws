@@ -7,7 +7,7 @@ as an upload whose results appear.
 
 **Goes elsewhere:** one component's behaviour, which the UI's own tests check
 (`make ui-test`). Whether a screen is easy to use is the
-[UX test](../../../.claude/skills/ux-test/SKILL.md).
+[UX test](../../../../.claude/skills/ux-test/SKILL.md).
 
 Find elements by their role and their text, as a user does. Import Playwright inside the
 test, because the file is also read where no browser is installed. These tests need Node 26
