@@ -20,6 +20,7 @@ The Utils module provides common utility functions used across the IDP pipeline.
 | `sanitize_event_for_logging(event)` | Deep-copy an event with denylisted keys redacted and long content-field strings truncated, for safe `logger` output. ⚠️ **Has vendored copies — see below** |
 | `scrub_jwts_in_string(text)` | Replace anything JWT-shaped in free-form text with `***REDACTED***` (not applied by `sanitize_event_for_logging`) |
 | `agent_request_size.install_agent_request_size_guard(agent)` | Hold every request a Strands agent's Bedrock model sends under `image.BEDROCK_REQUEST_MAX_IMAGE_ENCODED_BYTES`, re-encoding an over-budget request's outgoing copy and refusing one it cannot fit with `RequestImagePayloadTooLarge`. Installed by agentic extraction and multi-document discovery; see the [extraction README](../extraction/README.md#every-agent-model-call-is-held-to-the-request-size--idp_commonutilsagent_request_size) |
+| `task_tokens.store_task_token(object_key, token, wait_seconds)`, `read_task_token(object_key)`, `end_wait(token)` | Let the arrival of an S3 object end the wait of a Step Functions state. See [below](#task-tokens-of-waiting-steps-task_tokens) |
 
 ## Usage
 
@@ -538,6 +539,30 @@ data, format_type = extract_structured_data_from_text(llm_response_text)
 # data: parsed dict/list
 # format_type: "json" or "yaml"
 ```
+
+### Task tokens of waiting steps (`task_tokens`)
+
+A state that starts with `.waitForTaskToken` continues when somebody returns its token. This
+module connects that token to an Amazon S3 object: the function that starts the outside work stores
+the token under the key of the object it waits for, and the function that gets the object's event
+looks it up.
+
+```python
+from idp_common.utils.task_tokens import end_wait, read_task_token, store_task_token
+
+store_task_token(object_key, token, wait_seconds=7200)
+
+stored = read_task_token(object_key)  # None for a key nobody waits for
+if stored and not end_wait(stored.token):
+    ...  # the state has already continued or ended
+```
+
+- The row is in the tracking table: `PK` is `tasktoken#<object key>`, `SK` is `none`. DynamoDB
+  removes it a day after the wait.
+- Storing a token again replaces the earlier one, so a retried state is the one that continues.
+- A token lets its holder end the state. The module logs none, and holds the AWS SDK's loggers above
+  `DEBUG` during its calls, because the SDK logs whole requests there. Take the token out of an
+  event before you log the event.
 
 ### Log redaction (`log_sanitizer`) — has vendored copies
 

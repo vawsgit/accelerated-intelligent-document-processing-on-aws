@@ -24,6 +24,26 @@ of one section.
 
 A section whose class is excluded from processing, or has no fields, never reaches the agent.
 
+## What changes for a large section
+
+The agent works in the background on a section with at least
+[`long_run_page_threshold`](./configuration.md#settings) pages. Steps 3 to 5 above then become:
+
+1. The workflow sends the request in `async` mode. It names the place in the output bucket for the
+   response.
+2. The agent answers `accepted` at once, and goes on working. The workflow waits, and no function
+   runs.
+3. The agent writes its response to that place.
+4. Amazon S3 reports the new object through Amazon EventBridge, and a small function lets the
+   workflow continue.
+5. The Extraction step reads the response, and from here does the same as for a small section.
+
+The response has the same content on both paths, so the same answer gives the same saved result,
+tokens and cost.
+
+Amazon EventBridge can lose an event. If the wait ends without one, the Extraction step looks for the
+response once before it fails the section, so a response that was written is not lost.
+
 ## Who does what
 
 | | Accelerator | Agent |
@@ -69,6 +89,7 @@ setting was not applied.
 | The agent answered `failed` | Fails the section with the agent's own code and message |
 | Access was denied, or the runtime does not exist | Fails the section with the AWS error |
 | The answer broke the contract | Fails the section with the code `invalid_response` |
+| A background run wrote no response within the limit | Fails the section with the code `no_response`. It does not wait again, because that could pay for a second run |
 
 The accelerator never falls back to simple or advanced extraction. You would otherwise get results
 from a different extractor without knowing it.
@@ -82,6 +103,9 @@ after the accelerator stopped waiting.
 
 The ID is also the AgentCore session ID, so a retry reaches the same session while it lives.
 Processing the document again starts a new workflow, which gives new IDs.
+
+The key of a background response ends in the request ID. A response that an earlier run of the
+document left behind, or that comes too late, is therefore never taken for the current one.
 
 ## What the result records
 

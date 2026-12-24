@@ -38,7 +38,8 @@ in every other case. They need no agent, and they split and retry large document
 ## Limits
 
 - The agent must answer within the request's deadline, which is about 14 minutes after the call.
-  A section that needs longer fails.
+  For a section that needs longer, the agent can
+  [work in the background](./extract-large-sections.md), by default for up to 2 hours.
 - The accelerator does not split a section for the agent. The agent receives all its pages.
 - The accelerator does not measure or price what AgentCore charges for running the agent.
 
@@ -48,6 +49,7 @@ in every other case. They need no agent, and they split and retry large document
 |---|---|
 | [How External Extraction Works](./how-it-works.md) | Understand what the accelerator does, what the agent does, and what happens when something fails |
 | [Turn On External Extraction](./turn-on-external-extraction.md) | Point a configuration profile at your agent and process a document |
+| [Extract Large Sections](./extract-large-sections.md) | Let the agent work in the background on sections that need more than 14 minutes |
 | [Run in a Private Network](./run-in-a-private-network.md) | Use an agent when the stack's functions run in your VPC |
 | [Agent Contract, Version 1](./contract-v1.md) | Build the agent: every field of the request and the response |
 | [External Extraction Settings](./configuration.md) | Look up a setting, and which other settings apply in this mode |

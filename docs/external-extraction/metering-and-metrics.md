@@ -47,13 +47,15 @@ The metrics are in the CloudWatch namespace named after the stack, and have no d
 
 | Metric | Unit | Published |
 |---|---|---|
-| `ExternalAgentLatency` | Milliseconds | For every call, also when it fails. The time from the start of the call to the answer or the error |
+| `ExternalAgentLatency` | Milliseconds | For every run that ends, also when it fails. The time from the start of the call to the answer or the error. For a [background run](./extract-large-sections.md), the time from the request to the response object |
 | `InputTokens`, `OutputTokens`, `TotalTokens`, `CacheReadInputTokens`, `CacheWriteInputTokens` | Count | For every answer that reports usage, one value for each model |
 
 The token metrics have the names that the accelerator's own model calls use, so the token charts of
 the CloudWatch dashboard include the agent. The dashboard has no chart for `ExternalAgentLatency`.
 
 An answer that the agent replays publishes its token metrics again. For cost, use the metering.
+
+A background run that writes no response publishes nothing.
 
 To see the slowest calls of the last day:
 

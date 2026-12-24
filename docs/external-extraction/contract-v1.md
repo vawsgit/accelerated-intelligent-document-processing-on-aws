@@ -58,8 +58,8 @@ in its own session.
 | `request_id` | Yes | 64 hexadecimal characters. The same on every retry of the section |
 | `trace_id` | No | The AWS X-Ray trace ID of the document's processing. Absent when the document has none |
 | `deadline` | Yes | UTC time after which the accelerator no longer reads the answer |
-| `mode` | Yes | `sync`: answer this call with the result. The schema also defines `async`, which the accelerator does not send |
-| `result_uri` | No | Where an `async` run writes its response. Absent in `sync` mode |
+| `mode` | Yes | `sync`: answer this call with the result. `async`: answer `accepted`, then [work in the background](#background-runs) |
+| `result_uri` | In `async` mode | Amazon S3 URI where the agent writes its response. Absent in `sync` mode |
 | `section.document_id` | Yes | The accelerator's ID of the document |
 | `section.section_id` | Yes | The section's ID, unique within the document |
 | `section.class_name` | Yes | The document class |
@@ -110,6 +110,42 @@ Each entry of `usage` holds all six keys shown in the example. Give the token co
 Bedrock reports them, and `0` for the cache counts when you do not use prompt caching. `model_id`
 is the model or inference profile ID that the agent called, because the accelerator prices the
 tokens by it.
+
+## Background runs
+
+The accelerator sends `mode: async` for a section with at least
+[`long_run_page_threshold`](./configuration.md#settings) pages. By default it never does. An agent
+that you use only for smaller sections does not need this mode.
+
+The agent does this:
+
+1. Start the work in the background, for example in a thread.
+2. Answer the call with `accepted`, before the request's `deadline` and within about 14 minutes:
+
+   ```json
+   {
+     "contract_version": "1",
+     "request_id": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+     "status": "accepted"
+   }
+   ```
+
+3. While it works, report `HealthyBusy` from the health check. AgentCore ends a session that
+   reports `Healthy` for 15 minutes. The AgentCore SDK for Python does this between
+   `add_async_task` and `complete_async_task`. See
+   [Handle asynchronous and long running agents](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-long-run.html).
+4. Write the final response to `result_uri` before the `deadline`, in one `PutObject` call. It is
+   the same JSON object as a `sync` response, with the status `succeeded` or `failed`.
+
+Two more rules apply:
+
+- **Write a `failed` response when the work fails.** Without one the workflow waits for its whole
+  limit.
+- **When a request comes again with the same `request_id`, do not start a second run.** Answer
+  `accepted` again. If the work has already ended, also write the response again, because the
+  workflow continues when it sees the object being written.
+
+If the work cannot start, answer the call with `failed`. The section then fails at once.
 
 ## Rules for the agent
 

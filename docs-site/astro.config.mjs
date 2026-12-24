@@ -131,6 +131,10 @@ export default defineConfig({
                       slug: "external-extraction/turn-on-external-extraction",
                     },
                     {
+                      label: "Extract Large Sections",
+                      slug: "external-extraction/extract-large-sections",
+                    },
+                    {
                       label: "Run in a Private Network",
                       slug: "external-extraction/run-in-a-private-network",
                     },

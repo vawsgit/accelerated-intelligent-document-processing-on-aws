@@ -267,6 +267,11 @@ Key role scopes include:
   * `s3:GetObject`, `s3:PutObject`
   * `logs:*`
 
+* **External Extraction Completion Role** (continues a workflow when an external agent has written the response of a [background run](./external-extraction/extract-large-sections.md)):
+  * `dynamodb:GetItem` on the Tracking table, only rows whose key starts with `tasktoken#`
+  * `states:SendTaskSuccess` on the document processing state machine
+  * `kms:Decrypt` on the stack's encryption key
+
 * **Routing Role** (the Review Routing step, which decides after policy rule validation whether a document is held in a review queue, continues or ends as rejected):
   * `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:UpdateItem`, `dynamodb:Query` on `HITLTable` and its indexes (only on a stack that has one): the document's review item, the queue definitions, the item of a document it places and its history. No delete
   * `dynamodb:GetItem`, `dynamodb:UpdateItem` on the Tracking table (the review attributes of the document's row), and `dynamodb:PutItem` on it for the document history entries it records (see **Document history writers** below)
