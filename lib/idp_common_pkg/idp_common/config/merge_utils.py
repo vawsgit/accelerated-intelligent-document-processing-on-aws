@@ -1194,6 +1194,7 @@ def validate_config(
     _validate_fallback_class(validated, result)
     _validate_page_order(validated, result)
     _validate_agentic_flag_against_mode(config, validated, result)
+    _validate_external_extraction(validated, result)
     # The extraction path is decided by the validated model, never by re-reading the
     # merged dict: `reconcile_mode_and_agentic` makes `extraction.mode` authoritative,
     # and the runtime reads `config.extraction.agentic.enabled` off this same model.
@@ -2581,9 +2582,31 @@ def _validate_agentic_flag_against_mode(
     result["warnings"].append(
         "extraction.agentic.enabled is true, but extraction.mode is "
         f"'{validated.extraction.mode}', and the mode decides the extraction path, so "
-        "extraction will run in simple mode. Set extraction.mode: advanced to run "
-        "advanced extraction."
+        f"extraction will run in {validated.extraction.mode} mode. Set extraction.mode: "
+        "advanced to run advanced extraction."
     )
+
+
+def _validate_external_extraction(validated: Any, result: Dict[str, Any]) -> None:
+    """Warn about settings that external extraction accepts but a user may not expect."""
+    extraction = validated.extraction
+    if extraction.mode != "external":
+        return
+    if extraction.external.qualifier == "DEFAULT":
+        result["warnings"].append(
+            "extraction.external.qualifier is DEFAULT, which follows the newest version "
+            "of the agent, so results can change when its owner deploys. Name an "
+            "endpoint of the runtime to stay on one version."
+        )
+    if (
+        extraction.validation.enabled
+        and extraction.validation.fail_action == "escalate"
+    ):
+        result["warnings"].append(
+            "extraction.validation.fail_action is 'escalate', but extraction.mode is "
+            "'external', where the accelerator calls no extraction model. A result that "
+            "fails validation is recorded as with 'warn'."
+        )
 
 
 def _validate_schema_fields(

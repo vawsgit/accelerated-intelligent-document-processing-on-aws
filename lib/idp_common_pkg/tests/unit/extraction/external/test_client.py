@@ -19,11 +19,12 @@ from botocore.httpsession import URLLib3Session
 
 from idp_common.extraction.external import (
     ExternalExtractionError,
+    ExternalExtractionTimeout,
     ExternalResult,
     invoke_external_extraction,
 )
 from idp_common.utils import failure_metering
-from idp_common.utils.transient_errors import TransientError
+from idp_common.utils.transient_errors import TransientError, is_transient_error
 
 pytestmark = pytest.mark.unit
 
@@ -57,6 +58,7 @@ class FakeRuntime:
         self.headers = {"content-type": "application/json"}
         self.body: io.IOBase = io.BytesIO()
         self.silent = False
+        self.broken = False
 
     def urlopen(self, pool, method, url, body=None, headers=None, **_kwargs):
         self.requests.append(
@@ -69,6 +71,8 @@ class FakeRuntime:
         )
         if self.silent:
             raise urllib3.exceptions.ReadTimeoutError(pool, url, "Read timed out.")
+        if self.broken:
+            raise urllib3.exceptions.ProtocolError("Connection aborted.")
         return urllib3.HTTPResponse(
             body=self.body,
             status=self.status,
@@ -176,17 +180,26 @@ def test_a_permanent_refusal_is_not_retryable_and_names_its_code(runtime, status
     assert caught.value.code == code
 
 
-def test_an_agent_that_does_not_answer_in_time_is_retryable(runtime):
+def test_an_agent_that_does_not_answer_in_time_is_a_timeout(runtime):
     runtime.silent = True
-    with pytest.raises(TransientError, match="ReadTimeoutError"):
+    with pytest.raises(ExternalExtractionTimeout, match="within 77 seconds") as caught:
         _invoke()
     assert len(runtime.requests) == 1
+    # The Extraction handler renames what this calls transient to TransientError,
+    # which the workflow retries many times instead of once.
+    assert not is_transient_error(caught.value)
 
 
-def test_an_answer_that_stalls_after_its_headers_is_retryable(runtime):
+def test_an_answer_that_stalls_after_its_headers_is_a_timeout(runtime):
     """The body is read after the call returns, so its failure is a separate path."""
     runtime.body = _StalledBody()
-    with pytest.raises(TransientError, match="ReadTimeoutError"):
+    with pytest.raises(ExternalExtractionTimeout):
+        _invoke()
+
+
+def test_a_connection_that_breaks_is_retryable(runtime):
+    runtime.broken = True
+    with pytest.raises(TransientError, match="ConnectionClosedError"):
         _invoke()
 
 
