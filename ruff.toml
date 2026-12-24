@@ -1,0 +1,5 @@
+extend = "../ruff.toml"
+
+[lint.per-file-ignores]
+# The harness calls the emulator, never AWS.
+"emulator-tests/harness/**" = ["TID251"]
