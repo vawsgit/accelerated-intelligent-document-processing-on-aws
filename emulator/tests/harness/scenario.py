@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -80,8 +81,11 @@ class Scenario:
         # run's model, not this one's.
         return f"GENAIIDP-emulator-{self.name}-{self.deployment.run}"
 
-    def install_profile(self) -> str:
-        """Save ``profile.yaml`` with every model on the hook; returns its name."""
+    def install_profile(self, settings: Mapping[str, Any] | None = None) -> str:
+        """Save ``profile.yaml`` with every model on the hook; returns its name.
+
+        ``settings`` adds values known only at run time, by dotted path.
+        """
         assert self.model is not None
         profile = yaml.safe_load((self.data / "profile.yaml").read_text())
         arn = f"arn:aws:lambda:{REGION}:{ACCOUNT_ID}:function:{self.model_name}"
@@ -92,6 +96,8 @@ class Scenario:
         profile.setdefault("ocr", {}).setdefault("features", OCR_FEATURES)
         # Saving is refused when a model would be called any other way.
         _set(profile, "model_routing.require_lambda_hook", True)
+        for setting, value in (settings or {}).items():
+            _set(profile, setting, value)
         path = self.deployment.worker.logs / f"{self.name}.profile.yaml"
         path.write_text(yaml.safe_dump(profile))
         result = IDPClient(stack_name=STACK, region=REGION).config.upload(

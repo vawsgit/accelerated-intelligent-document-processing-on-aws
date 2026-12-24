@@ -1,0 +1,39 @@
+Classification:
+  - document: April Hensley
+    answer:
+      classification_reason: It is titled Form W-2.
+      class: W2
+      document_boundary: start
+      candidates: [{class: W2, probability: 0.98}]
+# There is no answer for Extraction: in external mode that step asks no model.
+Agent:
+  - class: W2
+    document: w2
+    response:
+      status: succeeded
+      result:
+        box_a_employee_ssn: 077-49-4905
+        box_b_employer_identification_number: 37-2766773
+        box_e_employee_name: April Hensley
+        box_1_wages: 55151.93
+        # Text in a number field, which the pipeline repairs.
+        box_2_federal_tax_withheld: "$16,606.17"
+        not_in_schema: The class does not have this field.
+      usage:
+        - model_id: us.anthropic.claude-sonnet-5
+          inputTokens: 100
+          outputTokens: 10
+          totalTokens: 110
+          cacheReadInputTokens: 0
+          cacheWriteInputTokens: 0
+Assessment:
+  - document: April Hensley
+    answer:
+      box_a_employee_ssn: {confidence: 0.99, confidence_reason: Printed with its label.}
+      box_b_employer_identification_number: {confidence: 0.98, confidence_reason: Printed with its label.}
+      box_e_employee_name: {confidence: 0.97, confidence_reason: Printed with its label.}
+      box_1_wages: {confidence: 0.96, confidence_reason: Printed with its label.}
+      box_2_federal_tax_withheld: {confidence: 0.95, confidence_reason: Printed with its label.}
+Summarization:
+  - document: April Hensley
+    answer: {summary: A wage and tax statement of April Hensley.}

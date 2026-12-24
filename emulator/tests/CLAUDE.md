@@ -101,9 +101,13 @@ holds the request.
 | `scenario` | The profile, uploads, waiting for a status, results and workflow history (`harness/scenario.py`) |
 | `deployment` | AWS clients for the emulator, the stack's outputs, and the worker that runs the handlers (`harness/scenario.py`) |
 
-To make a handler fail once, call `deployment.worker.fail_next(member, message)`. The
+To make a handler fail once, call `deployment.worker.fail_next(member, message, error)`. The
 member is the function's template and logical ID, for example
-`patterns/unified/template.yaml#EvaluationFunction`.
+`patterns/unified/template.yaml#EvaluationFunction`. `error` is the error's class name, which
+the workflow's retries match. It is `RuntimeError` when left out.
+
+A setting whose value is known only when the test runs goes to
+`scenario.install_profile(settings)`, by dotted path. The rest belong in `profile.yaml`.
 
 ## Run the tests
 

@@ -1,0 +1,20 @@
+Classification:
+  - document: April Hensley
+    answer:
+      classification_reason: It is titled Form W-2.
+      class: W2
+      document_boundary: start
+      candidates: [{class: W2, probability: 0.98}]
+Agent:
+  - class: W2
+    document: w2
+    response:
+      status: failed
+      error: {code: schema_unsupported, message: The agent cannot use this class schema.}
+      usage:
+        - model_id: us.anthropic.claude-sonnet-5
+          inputTokens: 50
+          outputTokens: 5
+          totalTokens: 55
+          cacheReadInputTokens: 0
+          cacheWriteInputTokens: 0

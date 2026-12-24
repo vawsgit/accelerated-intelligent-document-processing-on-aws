@@ -66,7 +66,7 @@ class Worker:
     ) -> None:
         self._functions = functions
         self._builtins: dict[str, Builtin] = {}
-        self._to_fail: dict[str, str] = {}
+        self._to_fail: dict[str, dict[str, str]] = {}
         #: The role sessions the functions ran with, by access key ID.
         self.sessions: dict[str, dict[str, str]] = {}
         self._environment = dict(environment)
@@ -88,9 +88,12 @@ class Worker:
     def add_builtin(self, member: str, answer: Builtin) -> None:
         self._builtins[member] = answer
 
-    def fail_next(self, member: str, message: str) -> None:
-        """Answer the next call to ``member`` with an error instead of its handler."""
-        self._to_fail[member] = message
+    def fail_next(self, member: str, message: str, error: str = "RuntimeError") -> None:
+        """Answer the next call to ``member`` with an error instead of its handler.
+
+        ``error`` is the error's class name, which a workflow's Retry and Catch match.
+        """
+        self._to_fail[member] = {"type": error, "error": message}
 
     def start(self) -> None:
         # The emulator evaluates IAM, and the functions' roles do not name the
@@ -188,9 +191,9 @@ class Worker:
                 self._s3.get_object(Bucket=EXCHANGE, Key=key)["Body"].read()
             )
             self._s3.delete_object(Bucket=EXCHANGE, Key=key)
-            if message_to_raise := self._to_fail.pop(member, None):
-                raise RuntimeError(message_to_raise)
-            if member in self._builtins:
+            if failure := self._to_fail.pop(member, None):
+                answer = failure
+            elif member in self._builtins:
                 answer = {"result": self._builtins[member](event)}
             else:
                 answer = self._run(member, message, event)

@@ -1,0 +1,33 @@
+# Fields of the fake-w2 preset.
+classes:
+  - $schema: https://json-schema.org/draft/2020-12/schema
+    $id: W2
+    x-aws-idp-document-type: W2
+    description: A US wage and tax statement.
+    type: object
+    properties:
+      box_a_employee_ssn:
+        type: string
+        description: Box a, the employee's social security number.
+      box_b_employer_identification_number:
+        type: string
+        description: Box b, the employer's federal identification number.
+      box_e_employee_name:
+        type: string
+        description: Box e, the employee's full name.
+      box_1_wages:
+        type: number
+        description: Box 1, wages, tips and other compensation.
+      box_2_federal_tax_withheld:
+        type: number
+        description: Box 2, federal income tax withheld.
+  # With one class the pipeline does not ask the model which class a page has.
+  - $schema: https://json-schema.org/draft/2020-12/schema
+    $id: Receipt
+    x-aws-idp-document-type: Receipt
+    description: Proof that something was paid for.
+    type: object
+    properties:
+      merchant:
+        type: string
+        description: The company that was paid.
