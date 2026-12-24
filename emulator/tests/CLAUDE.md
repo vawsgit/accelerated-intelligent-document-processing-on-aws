@@ -141,6 +141,10 @@ failed test it has:
 `scratch/emulator-tests/logs/` has one log for each function, and `calls.log` lists every
 call in order.
 
+A run also writes `test-reports/emulator-tests.xml` in that checkout, for a CI system or
+another tool that reads JUnit XML. It has each test's result, duration and error, and lists
+a test that was not run as skipped. Only the verdict has `workflows` and `functions`.
+
 If the failure is the emulator's own, do not change the product code. Work around it in
 `harness/`, say why in a comment, and add the change to `substitutions`, so that the
 verdict lists it.

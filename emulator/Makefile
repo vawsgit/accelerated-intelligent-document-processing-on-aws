@@ -22,6 +22,8 @@ export PATH := $(if $(NODE),$(NODE):)$(PATH)
 include $(CHECKOUT)/make/hermetic_aws.mk
 
 TESTS := $(EMULATOR)/tests
+# Where `make test` puts its own JUnit reports. Git ignores the folder.
+JUNIT := $(CHECKOUT)/test-reports/emulator-tests.xml
 EMULATOR_PYTEST = IDP_CHECKOUT=$(CHECKOUT) $(PYTEST_HERMETIC) -c $(TESTS)/pytest.ini
 
 .PHONY: help emulator-setup emulator-test emulator-test-list emulator-test-stop emulator-check
@@ -37,7 +39,8 @@ emulator-setup: ## Create the Python environment and install the browser, both i
 	PLAYWRIGHT_BROWSERS_PATH=$(EMULATOR)/scratch/browsers $(PYTHON) -m playwright install --only-shell chromium
 
 emulator-test: ## Run the tests (ONLY=<theme>, <scenario> or <theme>/<scenario>; KEEP=1 leaves the stack for the next run)
-	$(EMULATOR_PYTEST) $(TESTS) $(if $(ONLY),--only "$(ONLY)",) $(if $(KEEP),--keep,)
+	@rm -f $(JUNIT) # so that a run that is stopped does not leave an earlier run's report
+	$(EMULATOR_PYTEST) $(TESTS) --junitxml=$(JUNIT) $(if $(ONLY),--only "$(ONLY)",) $(if $(KEEP),--keep,)
 
 emulator-test-list: ## List the themes and scenarios
 	@$(EMULATOR_PYTEST) $(TESTS) --scenarios

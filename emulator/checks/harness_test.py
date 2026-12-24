@@ -30,6 +30,7 @@ from harness import conditions, documents, emulator, stack, verdict  # noqa: E40
 from harness.model import FakeModel, MissingAnswer  # noqa: E402
 from harness.no_aws import RefusingProxy  # noqa: E402
 from harness.templates import (  # noqa: E402
+    REPO,
     Function,
     Substituted,
     image_inventory,
@@ -532,3 +533,16 @@ def test_a_name_selects_its_scenarios(only: str, pattern: str):
 def test_the_stop_target_names_the_tests_container():
     recipe = (EMULATOR / "Makefile").read_text().split("\nemulator-test-stop:")[1]
     assert recipe.split("\n")[1].split()[-1] == emulator.CONTAINER
+
+
+def test_a_run_writes_a_junit_report_that_git_ignores():
+    done = subprocess.run(
+        ["make", "-n", "-f", str(EMULATOR / "Makefile"), "emulator-test"],
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+    )
+    report = REPO / "test-reports" / "emulator-tests.xml"
+    assert f"--junitxml={report} " in done.stdout, done.stderr
+    ignored = subprocess.run(["git", "check-ignore", "-q", str(report)], cwd=REPO)
+    assert ignored.returncode == 0
