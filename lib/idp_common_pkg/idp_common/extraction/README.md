@@ -3022,6 +3022,66 @@ Use these metrics to:
 - Detect quality issues requiring configuration tuning
 - Measure cost savings vs LLM-only extraction
 
+## External extraction contract (`idp_common.extraction.external`)
+
+This subpackage lets an agent hosted on Amazon Bedrock AgentCore Runtime extract one
+section in place of the accelerator's own model calls. It holds the versioned contract
+between the two and the one function that calls the agent. No configuration setting
+selects it yet, so no pipeline step uses it.
+
+```python
+from idp_common.extraction.external import build_request, invoke_external_extraction
+
+request = build_request(document, section, class_schema, mode="sync", deadline=deadline)
+answer = invoke_external_extraction(runtime_arn, qualifier, request, read_timeout)
+answer.result    # the extracted fields
+answer.metering  # {"Extraction/bedrock/<model id>": {"inputTokens": ...}}
+```
+
+### The contract is two JSON Schema files
+
+[`request.schema.json`](external/schemas/v1/request.schema.json) and
+[`response.schema.json`](external/schemas/v1/response.schema.json) define version 1, and
+describe every field. An agent validates against them without importing `idp_common`.
+Neither accepts a field it does not define, so a new field needs a new version directory.
+
+- A request describes one whole section. Page images and OCR text travel as Amazon S3
+  URIs, in page order.
+- `mode: sync` asks for the result in the reply. `mode: async` asks for the reply
+  `accepted`, and for the response object at `result_uri` later.
+- `request_id` is the SHA-256 digest of the workflow execution ARN and the section ID. It
+  stays the same when Step Functions retries the section, so an agent that stored its
+  answer returns it again with `replayed: true` instead of repeating paid work.
+  `build_request` raises `ValueError` for a document with no `workflow_execution_arn`,
+  because all such documents would share request IDs.
+- `deadline` and the client's `read_timeout` must end at the same moment in a `sync`
+  call. Otherwise one side gives up while the other still works.
+
+### Which failures are retried
+
+The client makes one attempt, because each attempt can start a paid agent run. The
+workflow owns the retries, and matches on the exception's name.
+
+| Failure | Raised as |
+|---|---|
+| Throttling, service quota, unavailable service, internal service error, retryable conflict, transport failure or read timeout | `TransientError`, which the workflow retries |
+| Access denied, runtime not found, refused request, error inside the agent's runtime | `ExternalExtractionError` with the AWS error code in `code` |
+| A `failed` response | `ExternalExtractionError` with the agent's own `code` |
+| A response that breaks the contract, answers another request, or has a status that does not fit the mode | `ExternalExtractionError` with `code` set to `invalid_response` |
+
+`ExternalExtractionError` sets `retry_later = False`, so the agent's own message can never
+make a failure count as transient. An error about a broken contract names the field and
+the rule, and never the value, because the value can be document content.
+
+### Usage is metered even when the run fails
+
+`usage` holds one entry per model the agent called. `usage_to_metering` files it under
+`Extraction/bedrock/<model id>`, the key the accelerator's own calls use, so pricing and
+reporting need no change. When a response fails but its `usage` is valid, the raised
+error carries the metering, and `utils.failure_metering(error)` returns it. A replayed
+answer is metered too, because the attempt that first received it saved nothing. The
+accelerator trusts the counts the agent reports.
+
 ## Future Enhancements
 
 - ✅ Few-shot example support for improved accuracy and consistency
