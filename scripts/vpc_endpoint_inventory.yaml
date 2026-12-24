@@ -428,11 +428,12 @@ entries:
   - name: bedrock-agentcore
     endpoint: bedrock-agentcore
     type: Interface
-    boto3: []
+    boto3: [bedrock-agentcore]
     purpose: AgentCore Code Interpreter sessions for the analytics agent
     used_by:
       - lib/idp_common_pkg/idp_common/agents/analytics/tools/code_interpreter_tools.py
-    used_by_note: Called through the bedrock_agentcore SDK, so the boto3 scan cannot see it.
+      - lib/idp_common_pkg/idp_common/extraction/external
+    used_by_note: The Code Interpreter is called through the bedrock_agentcore SDK, so the boto3 scan cannot see it. No pipeline step calls the external extraction client yet.
     template: {parameter: CreateBedrockAgentCoreEndpoint, default: false}
     create_script: optional
 
