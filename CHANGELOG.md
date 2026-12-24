@@ -45,6 +45,10 @@ This release tightens access controls across the solution: who can change config
 
 - **A guide for connecting the reporting database to AWS Context.** [AWS Context](docs/aws-context.md) describes the customer-run sample under `samples/aws-context/`, which is only for principals already entitled to the whole reporting database, since the connection has no per-user or configuration-profile scoping ([#2351](https://github.com/aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws/issues/2351)).
 
+### Added
+
+- **An agent that you host on Amazon Bedrock AgentCore Runtime can do the extraction (`extraction.mode: external`).** The workflow sends the agent one request for each section, checks the answer against the class schema, scores its confidence, prices the tokens it reports and saves the result as for the other modes. The agent must follow a versioned JSON contract, and its runtime must be in the stack's account and Region with a name that starts with `GENAIIDP_`. The accelerator includes no agent, and the mode is off by default and not available in AWS GovCloud (US). ⚠️ **Action:** before you return a stack to an earlier release, switch every profile in this mode to `simple` or `advanced`, because an earlier release cannot load it. See [External Extraction](docs/external-extraction/index.md).
+
 ### Changed
 
 - **A refused `deleteDiscoveryJob` is labelled `authzControl: resource`.** The refusal of a discovery job outside the caller's scope, started by another user, or missing is a per-object refusal and is now labelled as one rather than `resolver`; the status, `errorType` and message are unchanged. See [RBAC](docs/rbac.md#which-control-refused--errors0authzcontrol).

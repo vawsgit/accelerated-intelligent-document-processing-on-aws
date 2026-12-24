@@ -57,6 +57,15 @@ use **Guides** for a task, **Concepts** to understand how the solution works, an
   - [Policy Discovery](./policy-discovery.md) - Extract business rules from policy documents into a configuration profile for rule validation
   - [Few-Shot Examples](./few-shot-examples.md) - Implementing few-shot examples for improved accuracy
   - [Schema Enforcement](./schema-enforcement.md) - Make the extraction reply match the document schema: Bedrock structured outputs or a forced tool call
+  - **External Extraction**
+    - [Overview](./external-extraction/index.md) - Have an agent you host on Amazon Bedrock AgentCore Runtime extract the fields of each section
+    - [How It Works](./external-extraction/how-it-works.md) - What the accelerator does, what the agent does, and what happens when something fails
+    - [Turn It On](./external-extraction/turn-on-external-extraction.md) - Point a configuration profile at your agent and process a document
+    - [Run in a Private Network](./external-extraction/run-in-a-private-network.md) - The VPC endpoint the stack needs to reach the agent
+    - [Agent Contract, Version 1](./external-extraction/contract-v1.md) - Every field of the request and the response
+    - [Settings](./external-extraction/configuration.md) - The settings, and which other extraction settings apply
+    - [Permissions and Network Access](./external-extraction/permissions-and-network.md) - What the stack may call, and what the agent's role needs
+    - [Metering and Metrics](./external-extraction/metering-and-metrics.md) - How the agent's tokens are priced, and the metrics published
   - [Rule Validation](./rule-validation.md) - Business rule validation and compliance checking
   - [Z3 Rule Validation Engine](./rule-validation-z3.md) - Deterministic, formal rule validation with the Z3 theorem prover, routed per rule alongside the LLM engine
   - [Missing Page Handling](./missing-page-handling.md) - Telling a legitimately omitted page apart from an empty field on sparsely populated forms

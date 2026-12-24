@@ -114,6 +114,44 @@ export default defineConfig({
                 { label: "Policy Discovery", slug: "policy-discovery" },
                 { label: "Few-Shot Examples", slug: "few-shot-examples" },
                 { label: "Schema Enforcement", slug: "schema-enforcement" },
+                {
+                  label: "External Extraction",
+                  collapsed: true,
+                  items: [
+                    {
+                      label: "Overview",
+                      slug: "external-extraction",
+                    },
+                    {
+                      label: "How It Works",
+                      slug: "external-extraction/how-it-works",
+                    },
+                    {
+                      label: "Turn It On",
+                      slug: "external-extraction/turn-on-external-extraction",
+                    },
+                    {
+                      label: "Run in a Private Network",
+                      slug: "external-extraction/run-in-a-private-network",
+                    },
+                    {
+                      label: "Agent Contract, Version 1",
+                      slug: "external-extraction/contract-v1",
+                    },
+                    {
+                      label: "Settings",
+                      slug: "external-extraction/configuration",
+                    },
+                    {
+                      label: "Permissions and Network Access",
+                      slug: "external-extraction/permissions-and-network",
+                    },
+                    {
+                      label: "Metering and Metrics",
+                      slug: "external-extraction/metering-and-metrics",
+                    },
+                  ],
+                },
                 { label: "Rule Validation", slug: "rule-validation" },
                 { label: "Z3 Rule Validation Engine", slug: "rule-validation-z3" },
                 { label: "Missing Page Handling", slug: "missing-page-handling" },

@@ -44,7 +44,7 @@ This document outlines the AWS services used by the GenAI Intelligent Document P
 | **Amazon Bedrock Knowledge Base** | Enables semantic document querying (optional) — backed by S3 Vectors (default) or OpenSearch Serverless | ✓ | ✓ |
 | **Bedrock Data Automation (BDA)** | Automates document processing workflows (Blueprint mode, `use_aws_blueprints: true`) | ✓ | ✓ |
 | **Amazon Textract Insights** | Optional service for Blueprint mode, selected per profile with `blueprint_service: textract-insights`, and an optional Pipeline mode OCR backend (`ocr.backend: textract-insights`); see [Amazon Textract Insights](./textract-insights.md). Blueprint projects and blueprints are created at runtime by the sync; the stack-scoped OCR project is created by a custom resource Lambda, not by CloudFormation itself | | ✓ |
-| **Amazon Bedrock AgentCore** | Optional MCP gateway for external application access (enabled via `EnableMCP`) | ✓ | ✓ |
+| **Amazon Bedrock AgentCore** | Optional MCP gateway for external application access (enabled via `EnableMCP`), and the agent that [external extraction](./external-extraction/index.md) calls (`extraction.mode: external`; commercial Regions only) | ✓ | ✓ |
 | **Amazon Comprehend** | Optional PII detection (`DetectPiiEntities`) for the PII Anonymization extension's tokenize-and-restore mode. Used only when that extension is installed and a profile runs that mode | | ✓ |
 
 > ⚠️ **MLflow logging does not currently reach the tracking server.** `EnableMLflow=true`
@@ -263,6 +263,7 @@ Key role scopes include:
 * **Extraction Role**:
   * `bedrock:InvokeModel`
   * `bedrock:ApplyGuardrail` (when Guardrails configured)
+  * `bedrock-agentcore:InvokeAgentRuntime` on `runtime/GENAIIDP_*` in the stack's own account and Region, for [external extraction](./external-extraction/permissions-and-network.md). The agent itself is yours and runs with its own role
   * `s3:GetObject`, `s3:PutObject`
   * `logs:*`
 

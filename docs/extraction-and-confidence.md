@@ -89,6 +89,8 @@ Two independent choices drive everything below:
 
 They combine freely. The tables below give pros/cons and a recommendation; the rest of the guide is the detail.
 
+A third extraction mode, **External**, has an agent that you host do the extraction. See [External extraction](#external-extraction).
+
 ### Extraction mode: Simple vs Advanced
 
 | | **Simple** (non-agentic) — *default* | **Advanced** (agentic) |
@@ -652,6 +654,25 @@ extraction:
 
 See [Large-Document Guidance](#8-large-document-guidance) for choosing between
 Simple + separate confidence and Advanced sharding.
+
+### External extraction
+
+With `extraction.mode: external`, an agent that you build and host on Amazon Bedrock AgentCore
+Runtime extracts each section, in place of the accelerator's own model calls. The accelerator
+sends the agent one request for each section, then coerces, validates, scores and saves the result
+as it does for Simple mode.
+
+```yaml
+extraction:
+  mode: external
+  external:
+    runtime_arn: arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/GENAIIDP_invoices-a1B2c3D4e5
+    qualifier: v1
+```
+
+The model, prompt and sharding settings in this guide do not apply in this mode. Confidence always
+runs in the separate pass. See [External Extraction](./external-extraction/index.md) for what the
+agent must do, how to turn the mode on, and its limits.
 
 ---
 

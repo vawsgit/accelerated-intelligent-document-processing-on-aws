@@ -1046,6 +1046,11 @@ carries the single-attempt timeout retrier, which previously only `EvaluationSte
 had. Throttling and Lambda service errors keep the full ladder — the split narrows
 what is retried, it does not weaken retrying for genuinely transient faults.
 
+`ExtractionStep` lists one more name in its timeout retrier, `ExternalExtractionTimeout`:
+an [external extraction](./external-extraction/how-it-works.md#what-happens-when-something-fails)
+agent did not answer before its deadline. The one retry repeats the request ID, so an
+agent that stored its result can return it without repeating the work.
+
 `AssessmentStep` is the one exception, in both directions. Its timeout retrier has
 `MaxAttempts: 0`, because the confidence pass saves nothing until it completes, so a
 second attempt repeats the first one's whole run and its model calls. And it has a
