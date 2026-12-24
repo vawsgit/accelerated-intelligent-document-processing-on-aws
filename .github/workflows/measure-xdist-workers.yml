@@ -1,0 +1,82 @@
+# Temporary measurement for issue 3075. Never merge this file.
+name: Measure xdist workers
+
+on:
+  push:
+    branches:
+      - measure/xdist-workers
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Workers in order ${{ matrix.order }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each worker count runs once in each position, always on one runner.
+        order: ["2 3 4", "3 4 2", "4 2 3"]
+    container:
+      image: python:3.13-bookworm
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Git safe directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Set up the Python environment
+        uses: ./.github/actions/python-env
+        with:
+          node: "true"
+          cfn-lint: "true"
+          ui-deps: "true"
+
+      - name: Describe the runner
+        shell: bash
+        run: |
+          nproc
+          lscpu | grep -E 'Model name|Thread|Core|^CPU\(s\)' || true
+          grep MemTotal /proc/meminfo
+
+      # Compiles bytecode and fills the page cache, so the first position pays no more.
+      - name: Warm up
+        shell: bash
+        run: make -C lib/idp_common_pkg test-unit PYTEST_PARALLEL="-n 2 --collect-only -q" > /dev/null
+
+      - name: Measure
+        shell: bash
+        env:
+          ORDER: ${{ matrix.order }}
+        run: |
+          out="$(mktemp -d)"
+          failed=0
+          position=0
+          for n in $ORDER; do
+            position=$((position + 1))
+            rm -rf lib/idp_common_pkg/test-reports lib/idp_common_pkg/.coverage
+            ( while true; do awk '/MemAvailable/ {print $2}' /proc/meminfo; sleep 2; done ) > "$out/mem.$n" &
+            sampler=$!
+            head -1 /proc/stat > "$out/cpu.$n"
+            start=$(date +%s)
+            rc=0
+            make test-cicd -C lib/idp_common_pkg SKIP_INSTALL=1 PYTEST_PARALLEL="-n $n" > "$out/log.$n" 2>&1 || rc=$?
+            wall=$(( $(date +%s) - start ))
+            head -1 /proc/stat >> "$out/cpu.$n"
+            kill "$sampler" || true
+            busy=$(awk '{t=0; for (i=2; i<=9; i++) t+=$i; idle=$5+$6; if (NR==1) {t0=t; i0=idle} else printf "%.0f", 100*(1-(idle-i0)/(t-t0))}' "$out/cpu.$n")
+            total=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+            peak=$(awk -v t="$total" 'NR==1 || $1<m {m=$1} END {printf "%.1f", (t-m)/1048576}' "$out/mem.$n")
+            workers=$(grep -oE 'created: [0-9]+/[0-9]+' "$out/log.$n" | head -1 || true)
+            summary=$(grep -E '[0-9]+ passed' "$out/log.$n" | tail -1 | tr -d '=' || true)
+            cov=$(grep -oE 'Total coverage: [0-9.]+%' "$out/log.$n" || true)
+            echo "RESULT order=[$ORDER] position=$position n=$n rc=$rc wall=${wall}s cpu=${busy}% peak_used=${peak}GiB | $workers | $summary | $cov" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$rc" -ne 0 ]; then failed=1; tail -80 "$out/log.$n"; fi
+          done
+          exit "$failed"
