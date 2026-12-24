@@ -21,7 +21,7 @@ export PATH := $(if $(NODE),$(NODE):)$(PATH)
 # PYTEST_HERMETIC: no AWS credentials, and the packages of the checkout under test.
 include $(CHECKOUT)/make/hermetic_aws.mk
 
-TESTS := $(EMULATOR)/emulator-tests
+TESTS := $(EMULATOR)/tests
 EMULATOR_PYTEST = IDP_CHECKOUT=$(CHECKOUT) $(PYTEST_HERMETIC) -c $(TESTS)/pytest.ini
 
 .PHONY: help emulator-setup emulator-test emulator-test-list emulator-test-stop emulator-check

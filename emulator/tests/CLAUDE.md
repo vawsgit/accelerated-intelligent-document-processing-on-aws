@@ -178,7 +178,7 @@ Use an existing theme if one fits. If none does:
 internal/emulator/
   Makefile                 the targets above
   checks/                  tests of the harness and of this layout, without Docker
-  emulator-tests/
+  tests/
     CLAUDE.md              this file
     conftest.py            the options and fixtures every theme shares
     pytest.ini

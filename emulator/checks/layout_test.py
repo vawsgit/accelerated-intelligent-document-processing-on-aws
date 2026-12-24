@@ -1,7 +1,7 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
 
-"""Hold ``emulator-tests/`` to the layout its guide describes.
+"""Hold ``tests/`` to the layout its guide describes.
 
 The guide tells a person or a coding agent where a new emulator test goes. It is right
 only while the folders and its table agree, and the harness finds a scenario's data only
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-TESTS = Path(__file__).resolve().parents[1] / "emulator-tests"
+TESTS = Path(__file__).resolve().parents[1] / "tests"
 SUPPORT = "harness"
 GUIDE = "CLAUDE.md"
 ROW = re.compile(r"^\| \[`(?P<theme>[a-z_]+)`\]\((?P<target>[^)]+)\) \|", re.M)
@@ -72,7 +72,7 @@ def test_the_layout_is_the_one_the_guide_describes():
 
 @pytest.fixture
 def copy(tmp_path: Path) -> Path:
-    root = tmp_path / "emulator-tests"
+    root = tmp_path / "tests"
     shutil.copytree(TESTS, root, ignore=shutil.ignore_patterns("__pycache__"))
     assert problems(root) == []
     return root

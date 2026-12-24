@@ -3,7 +3,7 @@
 
 """Test the emulator tests' own support code, without the emulator.
 
-``emulator-tests/harness/`` changes the templates, carries every call from the emulator to
+``tests/harness/`` changes the templates, carries every call from the emulator to
 a handler, answers the model and writes the verdict. A mistake in it can turn a broken
 application green, so each part is checked here.
 """
@@ -23,7 +23,7 @@ import pytest
 from moto import mock_aws
 
 EMULATOR = Path(__file__).resolve().parents[1]
-EMULATOR_TESTS = EMULATOR / "emulator-tests"
+EMULATOR_TESTS = EMULATOR / "tests"
 sys.path.insert(0, str(EMULATOR_TESTS))
 
 from harness import conditions, documents, emulator, stack, verdict  # noqa: E402
