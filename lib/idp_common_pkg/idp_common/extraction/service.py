@@ -54,11 +54,15 @@ from idp_common.empty_schema import (
     EMPTY_SCHEMA_UNCLASSIFIED,
 )
 from idp_common.extraction.external import (
+    NO_RESPONSE,
     ExternalExtractionError,
     ExternalExtractionTimeout,
     ExternalResult,
     build_request,
     invoke_external_extraction,
+    parse_answer,
+    request_id,
+    response_key,
 )
 from idp_common.extraction.page_type_resolver import (
     PageTypePresence,
@@ -97,6 +101,7 @@ from idp_common.utils.bedrock_utils import is_output_token_truncation
 from idp_common.utils.few_shot_example_builder import (
     build_few_shot_extraction_examples_content,
 )
+from idp_common.utils.task_tokens import read_task_token, store_task_token
 
 # Conditional import for agentic extraction (requires Python 3.12+ dependencies)
 try:
@@ -9795,6 +9800,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
         section_id: str,
         checkpoint_data: dict[str, Any] | None = None,
         deadline_epoch: float | None = None,
+        background_wait_seconds: int | None = None,
     ) -> Document:
         """
         Process a single section from a Document object.
@@ -9809,6 +9815,9 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                 must finish (from ``context.get_remaining_time_in_millis()``).
                 Threaded into the in-shard assessment self-healing ladder's
                 wall-clock guard so escalation stops before a hard timeout (1.5).
+            background_wait_seconds: How long the workflow could wait for the external
+                agent, when :meth:`start_external_run` started the section. The
+                agent's stored response is then read, and no request is sent.
 
         Returns:
             Document: Updated Document object with extraction results for the section
@@ -9866,7 +9875,12 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
 
             if self._extraction_method() == "external":
                 return self._process_section_externally(
-                    document, section, section_info, section_id, t0
+                    document,
+                    section,
+                    section_info,
+                    section_id,
+                    t0,
+                    background_wait_seconds,
                 )
 
             prepared = self._prepare_section_context(document, section, section_info)
@@ -9896,12 +9910,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
         except (ExternalExtractionError, ExternalExtractionTimeout) as e:
             # Ahead of the Bedrock-error matchers below: they read message text, and
             # an agent's own "input is too long" is not about the accelerator's model.
-            document.metering = utils.merge_metering_data(
-                document.metering, utils.failure_metering(e)
-            )
-            error_msg = f"Error processing section {section_id}: {e}"
-            logger.error(error_msg)
-            document.errors.append(error_msg)
+            self._note_external_failure(document, section_id, e)
             raise
         except Exception as e:
             # Usage of the model calls the section made before it failed, carried on
@@ -10017,15 +10026,8 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
         ]
         return document_text, page_id_to_text
 
-    def _process_section_externally(
-        self,
-        document: Document,
-        section: Section,
-        section_info: SectionInfo,
-        section_id: str,
-        t0: float,
-    ) -> Document:
-        """Extract a section with the external agent and save its answer."""
+    @staticmethod
+    def _refuse_external_mode_in_govcloud() -> None:
         region = os.environ.get("AWS_REGION", "")
         if region.startswith("us-gov-"):
             raise ValueError(
@@ -10033,7 +10035,10 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                 "extraction.mode to 'simple' or 'advanced'."
             )
 
-        document_text, _ = self._prepare_section_text(document, section, section_info)
+    def _class_has_fields(
+        self, document: Document, section_info: SectionInfo, document_text: str = ""
+    ) -> bool:
+        """Load the section's class schema, and say whether it asks for anything."""
         class_schema, attribute_descriptions = self._initialize_extraction_context(
             section_info.class_label,
             document_text,
@@ -10041,23 +10046,136 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             section_info.sorted_page_ids,
             document,
         )
-        if (
-            not class_schema.get(SCHEMA_PROPERTIES)
-            or not attribute_descriptions.strip()
-        ):
+        return bool(class_schema.get(SCHEMA_PROPERTIES)) and bool(
+            attribute_descriptions.strip()
+        )
+
+    def _runs_in_background(
+        self, document: Document, section: Section, section_info: SectionInfo
+    ) -> bool:
+        """Whether the workflow must wait for the agent's response to this section.
+
+        Only for a section the agent will be asked about: nothing would end the wait of
+        any other.
+        """
+        from idp_common.section_exclusion import is_section_excluded
+
+        threshold = self.config.extraction.external.long_run_page_threshold
+        return (
+            0 < threshold <= len(section_info.sorted_page_ids)
+            and not is_section_excluded(section)
+            and self._class_has_fields(document, section_info)
+        )
+
+    @staticmethod
+    def _note_external_failure(
+        document: Document, section_id: str, error: Exception
+    ) -> None:
+        """Keep a failed agent run's usage and message on the document."""
+        document.metering = utils.merge_metering_data(
+            document.metering, utils.failure_metering(error)
+        )
+        error_msg = f"Error processing section {section_id}: {error}"
+        logger.error(error_msg)
+        document.errors.append(error_msg)
+
+    def start_external_run(
+        self,
+        document: Document,
+        section_id: str,
+        task_token: str,
+        wait_seconds: int,
+        deadline_epoch: float | None = None,
+    ) -> None:
+        """Ask the agent to extract a section in the background.
+
+        Returns when the agent has accepted the work. The workflow step that ``task_token``
+        belongs to then waits up to ``wait_seconds`` for the agent's response in Amazon S3,
+        and ``process_document_section`` reads it.
+
+        Raises on every other outcome, because a normal return leaves the step waiting.
+        """
+        self._reset_context()
+        self._assessment_deadline_epoch = deadline_epoch
+        self._refuse_external_mode_in_govcloud()
+        section = self._validate_and_find_section(document, section_id)
+        if not section:
+            raise ValueError(f"Section {section_id} not found")
+        section_info = self._prepare_section_info(document, section)
+        if not self._runs_in_background(document, section, section_info):
+            raise ValueError(
+                f"Section {section_id} is not one the agent extracts in the background"
+            )
+
+        key = response_key(document, section)
+        request = build_request(
+            document,
+            section,
+            self._class_schema,
+            "async",
+            datetime.fromtimestamp(
+                time.time() + wait_seconds - DEADLINE_RESERVE_SECONDS, timezone.utc
+            ),
+            result_uri=f"s3://{document.output_bucket}/{key}",
+        )
+        # Before the call, so that the fastest agent finds a token to end the wait.
+        store_task_token(key, task_token, wait_seconds)
+        try:
+            self._ask_external_agent(request)
+        except (ExternalExtractionError, ExternalExtractionTimeout) as e:
+            self._note_external_failure(document, section_id, e)
+            raise
+        logger.info(
+            "The external agent accepted section %s and writes its response to %s",
+            section_id,
+            key,
+        )
+
+    def _process_section_externally(
+        self,
+        document: Document,
+        section: Section,
+        section_info: SectionInfo,
+        section_id: str,
+        t0: float,
+        background_wait_seconds: int | None = None,
+    ) -> Document:
+        """Extract a section with the external agent and save its answer."""
+        self._refuse_external_mode_in_govcloud()
+        document_text, _ = self._prepare_section_text(document, section, section_info)
+        if not self._class_has_fields(document, section_info, document_text):
             return self._handle_empty_schema(
                 document, section, section_info, section_id, t0
             )
 
-        started = time.time()
-        answer = self._call_external_agent(document, section)
+        if background_wait_seconds is None:
+            request = build_request(
+                document,
+                section,
+                self._class_schema,
+                "sync",
+                datetime.fromtimestamp(self._external_deadline(), timezone.utc),
+            )
+            answer, seconds = self._ask_external_agent(request)
+        else:
+            answer, seconds = self._read_background_response(
+                document, section, background_wait_seconds
+            )
+
+        cfg = self.config.extraction.external
+        # arn:...:runtime/<name>-<10 characters>
+        runtime = cfg.runtime_arn.rsplit("/", 1)[-1].rsplit("-", 1)[0]
+        self._pending_extraction_model = f"{runtime}/{cfg.qualifier}"
+        self._external_agent = {
+            "runtime_arn": cfg.runtime_arn,
+            "qualifier": cfg.qualifier,
+            "replayed": answer.replayed,
+        }
         try:
             self._save_results(
                 document,
                 section,
-                self._external_extraction_result(
-                    answer, section_info, time.time() - started
-                ),
+                self._external_extraction_result(answer, section_info, seconds),
                 section_info,
                 section_id,
                 t0,
@@ -10070,53 +10188,74 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             raise
         return document
 
-    def _call_external_agent(
-        self, document: Document, section: Section
-    ) -> ExternalResult:
-        """Send one section to the configured agent, and publish what the call used."""
+    def _external_deadline(self) -> float:
+        """When to stop waiting for an answer, with time left to save it."""
+        if self._assessment_deadline_epoch is not None:
+            return self._assessment_deadline_epoch - DEADLINE_RESERVE_SECONDS
+        return time.time() + _EXTERNAL_LIMIT_OUTSIDE_LAMBDA_SECONDS
+
+    def _ask_external_agent(
+        self, request: dict[str, Any]
+    ) -> tuple[ExternalResult, float]:
+        """Send ``request``. Returns the answer and the seconds it took."""
         cfg = self.config.extraction.external
         started = time.time()
-        # Leaves the time to save the answer before the invocation ends.
-        deadline = (
-            self._assessment_deadline_epoch - DEADLINE_RESERVE_SECONDS
-            if self._assessment_deadline_epoch is not None
-            else started + _EXTERNAL_LIMIT_OUTSIDE_LAMBDA_SECONDS
-        )
-        request = build_request(
-            document,
-            section,
-            self._class_schema,
-            "sync",
-            datetime.fromtimestamp(deadline, timezone.utc),
-        )
-        metering: dict[str, dict[str, int]] = {}
         try:
             answer = invoke_external_extraction(
-                cfg.runtime_arn, cfg.qualifier, request, read_timeout=deadline - started
+                cfg.runtime_arn,
+                cfg.qualifier,
+                request,
+                read_timeout=self._external_deadline() - started,
             )
-            metering = answer.metering
         except Exception as e:
-            metering = utils.failure_metering(e)
+            self._publish_agent_run(time.time() - started, utils.failure_metering(e))
             raise
-        finally:
-            metrics.put_metric(
-                "ExternalAgentLatency", (time.time() - started) * 1000, "Milliseconds"
-            )
-            for units in metering.values():
-                for unit, tokens in units.items():
-                    # inputTokens -> InputTokens: the names the Bedrock client uses,
-                    # so the dashboard's token charts include the agent.
-                    metrics.put_metric(f"{unit[0].upper()}{unit[1:]}", tokens)
+        seconds = time.time() - started
+        if answer.status != "accepted":
+            self._publish_agent_run(seconds, answer.metering)
+        return answer, seconds
 
-        # arn:...:runtime/<name>-<10 characters>
-        runtime = cfg.runtime_arn.rsplit("/", 1)[-1].rsplit("-", 1)[0]
-        self._pending_extraction_model = f"{runtime}/{cfg.qualifier}"
-        self._external_agent = {
-            "runtime_arn": cfg.runtime_arn,
-            "qualifier": cfg.qualifier,
-            "replayed": answer.replayed,
-        }
-        return answer
+    def _read_background_response(
+        self, document: Document, section: Section, wait_seconds: int
+    ) -> tuple[ExternalResult, float]:
+        """The response of a background run, and the seconds the agent took.
+
+        Read also when the wait ended without a sign of a response, because that sign can
+        be lost while the response is there.
+        """
+        key = response_key(document, section)
+        client = s3.get_s3_client()
+        try:
+            stored = client.get_object(Bucket=document.output_bucket, Key=key)
+        except client.exceptions.NoSuchKey as e:
+            raise ExternalExtractionError(
+                NO_RESPONSE,
+                f"the agent wrote no response within {wait_seconds} seconds",
+            ) from e
+        body = stored["Body"].read()
+        token = read_task_token(key)
+        # Amazon S3 gives whole seconds, so a quick answer can look older than its request.
+        seconds = (
+            max(0.0, (stored["LastModified"] - token.stored_at).total_seconds())
+            if token
+            else 0.0
+        )
+        try:
+            answer = parse_answer(body, request_id(document, section), "succeeded")
+        except ExternalExtractionError as e:
+            self._publish_agent_run(seconds, utils.failure_metering(e))
+            raise
+        self._publish_agent_run(seconds, answer.metering)
+        return answer, seconds
+
+    @staticmethod
+    def _publish_agent_run(seconds: float, metering: dict[str, dict[str, int]]) -> None:
+        metrics.put_metric("ExternalAgentLatency", seconds * 1000, "Milliseconds")
+        for units in metering.values():
+            for unit, tokens in units.items():
+                # inputTokens -> InputTokens: the names the Bedrock client uses,
+                # so the dashboard's token charts include the agent.
+                metrics.put_metric(f"{unit[0].upper()}{unit[1:]}", tokens)
 
     def _external_extraction_result(
         self, answer: ExternalResult, section_info: SectionInfo, duration: float
@@ -11197,6 +11336,10 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
         page_end}]}``. ``shard_mode`` is False when sharding does not apply
         (single-pass, in-process runtime, or <=1 shard) — the caller then runs
         the normal whole-section path instead of the Distributed Map.
+
+        In external mode the section is never sharded, and ``external_callback`` says
+        whether the workflow waits for the agent's response
+        (:meth:`start_external_run`) or gets it in one call.
         """
         self._reset_context()
         section = self._validate_and_find_section(document, section_id)
@@ -11215,6 +11358,15 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             )
             return {"shard_mode": False, "num_shards": 0, "shards": []}
         section_info = self._prepare_section_info(document, section)
+        if self._extraction_method() == "external":
+            return {
+                "shard_mode": False,
+                "num_shards": 0,
+                "shards": [],
+                "external_callback": self._runs_in_background(
+                    document, section, section_info
+                ),
+            }
         # Diagnostic: what the plan step actually sees for this section — page
         # count on the section, on the resolved section_info, and how many pages
         # are present in the document. A large section that reports few pages here

@@ -207,8 +207,8 @@ def test_a_connection_that_breaks_is_retryable(runtime):
     ("mode", "overrides", "message"),
     [
         ("sync", {"request_id": "c" * 64}, "another request"),
-        ("sync", {"status": "accepted"}, "'accepted' to a 'sync'"),
-        ("async", {}, "'succeeded' to a 'async'"),
+        ("sync", {"status": "accepted"}, "'accepted', not 'succeeded'"),
+        ("async", {}, "'succeeded', not 'accepted'"),
     ],
 )
 def test_an_answer_that_does_not_fit_the_request_fails_and_is_metered(

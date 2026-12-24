@@ -80,6 +80,8 @@ DATA_PLANE_ALLOWLIST: dict[str, Path] = {
     "PipelineHooksDispatcherFunction": UNIFIED_TEMPLATE,
     # Per-doc (or per-shard) Bedrock batch shard runtime.
     "ShardRuntimeFunction": UNIFIED_TEMPLATE,
+    # Once per section an external agent extracts in the background.
+    "ExternalExtractionCompletionFunction": UNIFIED_TEMPLATE,
     # ── Blueprint mode (Bedrock Data Automation) ─────────────────────────────
     # Per-doc BDA path. Only invoked when use_bda config flag is set,
     # but when it runs, it's per doc.

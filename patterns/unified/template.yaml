@@ -92,6 +92,18 @@ Parameters:
       releases the slot, marks the document FAILED with WorkflowStatus TIMED_OUT,
       and raises WorkflowTimeoutsAlarm.
 
+  ExternalExtractionCallbackTimeoutSeconds:
+    Type: Number
+    Default: 7200
+    MinValue: 60
+    MaxValue: 86400
+    Description: >-
+      Maximum seconds the workflow waits for the response of an external
+      extraction agent that works in the background (extraction.mode external,
+      sections with at least extraction.external.long_run_page_threshold pages).
+      When it passes without a response, the section fails. Keep it below
+      WorkflowExecutionTimeoutSeconds, which otherwise ends the execution first.
+
   BDACallbackTimeoutSeconds:
     Type: Number
     Default: 7200
@@ -2585,6 +2597,13 @@ Resources:
                     description: "Version of the request and response contract that the agent follows."
                     default: "1"
                     order: 2
+                  long_run_page_threshold:
+                    type: integer
+                    title: Background run from this many pages
+                    minimum: 0
+                    description: "Sections with at least this many pages are extracted in the background: the agent writes its response to Amazon S3, and the workflow waits for it, by default up to 2 hours. 0 means never, so the agent must answer every section in about 14 minutes. The agent must support background runs. [Learn more](https://aws-solutions-library-samples.github.io/accelerated-intelligent-document-processing-on-aws/external-extraction/extract-large-sections/)"
+                    default: 0
+                    order: 3
               prompt_cache:
                 type: string
                 title: Prompt caching
@@ -6799,6 +6818,7 @@ Resources:
           LOG_LEVEL: !Ref LogLevel
           TRACKING_TABLE: !Ref TrackingTable
           DOCUMENT_TRACKING_MODE: dynamodb
+          EXTERNAL_EXTRACTION_CALLBACK_TIMEOUT_SECONDS: !Ref ExternalExtractionCallbackTimeoutSeconds
           WORKING_BUCKET: !Ref WorkingBucket
           BEDROCK_ASSUME_ROLE_ARN:
             !If [HasBedrockHubRole, !Ref BedrockHubRoleArn, !Ref AWS::NoValue]
@@ -6927,6 +6947,127 @@ Resources:
       KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
       LogGroupName: !Sub "/${AWS::StackName}/lambda/ExtractionFunction"
       RetentionInDays: !Ref LogRetentionDays
+
+  # Wakes a workflow whose large section an external agent extracted in the background
+  # (extraction.mode "external"). The agent writes its response to the output bucket, and
+  # this function returns the task token that ExternalExtractionWaitStep waits for.
+  # ExtractionStep then reads the response, so this role needs no access to a bucket.
+  # The same container image as ExtractionFunction, with another ImageConfig.Command.
+  ExternalExtractionCompletionFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      SkipBuild: True
+      IdpImage:
+        source: patterns/unified/src/extraction_function
+        recipe: python
+      cfn_nag:
+        rules_to_suppress:
+          - id: W92
+            reason: "Function does not require concurrent execution limits as it is designed to scale based on demand"
+    # checkov:skip=CKV_AWS_116: "DLQ not required: when an event is lost, ExtractionStep finds the response after the wait"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
+    Properties:
+      PermissionsBoundary:
+        !If [
+          HasPermissionsBoundary,
+          !Ref PermissionsBoundaryArn,
+          !Ref AWS::NoValue,
+        ]
+      PackageType: Image
+      ImageUri: !Sub "${ImageRepositoryUri}@<IMAGE_DIGEST:extraction-function>"
+      Architectures:
+        - arm64
+      ImageConfig:
+        Command:
+          - "external_completion_handler.handler"
+      Timeout: 60
+      MemorySize: 1024
+      Tracing: !If [EnableXRayTracingCondition, Active, PassThrough]
+      Tags:
+        # Data plane - runs once for each section an agent extracts in the background.
+        idp:plane: data
+      VpcConfig: !If
+        - DeployInVPC
+        - SubnetIds: !Ref PrivateSubnetIds
+          SecurityGroupIds:
+            - !Ref LambdaSecurityGroupId
+        - !If
+          - IsPrivateApi
+          - SubnetIds: !Ref LambdaSubnetIds
+            SecurityGroupIds:
+              - !Ref LambdaSecurityGroupId
+          - !Ref AWS::NoValue
+      Environment:
+        Variables:
+          TRACKING_TABLE: !Ref TrackingTable
+          LOG_LEVEL: !Ref LogLevel
+      LoggingConfig:
+        LogGroup: !Ref ExternalExtractionCompletionFunctionLogGroup
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - !Ref LambdaECRAccessPolicy
+        - Statement:
+            # The rows of waiting steps only, not the document records beside them.
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TrackingTable}"
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys": "tasktoken#*"
+            - Effect: Allow
+              Action: states:SendTaskSuccess
+              Resource: !GetAtt DocumentProcessingStateMachine.Arn
+            - Effect: Allow
+              Action: kms:Decrypt
+              Resource: !Ref CustomerManagedEncryptionKeyArn
+        - Statement:
+            # Lambda recreates a deleted log group on the function's next log delivery,
+            # with no retention and no key; denying the create keeps it deleted (#2736).
+            - Effect: Deny
+              Action: logs:CreateLogGroup
+              Resource:
+                - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${ExternalExtractionCompletionFunctionLogGroup}"
+                - !GetAtt ExternalExtractionCompletionFunctionLogGroup.Arn
+
+  ExternalExtractionCompletionFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+      LogGroupName: !Sub "/${AWS::StackName}/lambda/ExternalExtractionCompletionFunction"
+      RetentionInDays: !Ref LogRetentionDays
+
+  # The suffix is RESPONSE_SUFFIX in idp_common/extraction/external/contract.py.
+  ExternalResultWrittenRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: An external extraction agent wrote its response to the output bucket
+      EventPattern:
+        source:
+          - aws.s3
+        detail-type:
+          - Object Created
+        detail:
+          bucket:
+            name:
+              - !Ref OutputBucket
+          object:
+            key:
+              - suffix: .response.json
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt ExternalExtractionCompletionFunction.Arn
+          Id: ExternalExtractionCompletionFunction
+          RetryPolicy:
+            MaximumRetryAttempts: 3
+
+  ExternalResultWrittenPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ExternalExtractionCompletionFunction
+      Principal: !Sub "events.${AWS::URLSuffix}"
+      SourceArn: !GetAtt ExternalResultWrittenRule.Arn
 
   # Nested SFN Distributed Map shard-runtime function (Phase 3). Reuses the SAME
   # extraction container image (no extra Docker build), selected via a different
@@ -9090,6 +9231,7 @@ Resources:
         # integer, which is why that file is not parseable as JSON without
         # resolving substitutions first.
         BDACallbackTimeoutSeconds: !Ref BDACallbackTimeoutSeconds
+        ExternalExtractionCallbackTimeoutSeconds: !Ref ExternalExtractionCallbackTimeoutSeconds
         # Execution-level bound (top-level TimeoutSeconds in the ASL; also an
         # UNQUOTED placeholder, see above).
         WorkflowExecutionTimeoutSeconds: !Ref WorkflowExecutionTimeoutSeconds
@@ -9937,6 +10079,7 @@ Resources:
                   ["AWS/Lambda", "Throttles", "FunctionName", "${OCRFunction}", {"stat": "Sum"}],
                   [".", ".", ".", "${ClassificationFunction}", {"stat": "Sum"}],
                   [".", ".", ".", "${ExtractionFunction}", {"stat": "Sum"}],
+                  [".", ".", ".", "${ExternalExtractionCompletionFunction}", {"stat": "Sum"}],
                   [".", ".", ".", "${AssessmentFunction}", {"stat": "Sum"}],
                   [".", ".", ".", "${SummarizationFunction}", {"stat": "Sum"}],
                   [".", ".", ".", "${EvaluationFunction}", {"stat": "Sum"}],
@@ -10018,6 +10161,7 @@ Outputs:
         - !Ref OCRFunctionLogGroup
         - !Ref ClassificationFunctionLogGroup
         - !Ref ExtractionFunctionLogGroup
+        - !Ref ExternalExtractionCompletionFunctionLogGroup
         - !Ref AssessmentFunctionLogGroup
         - !Ref ProcessResultsFunctionLogGroup
         - !Ref ApplyReviewChangesFunctionLogGroup

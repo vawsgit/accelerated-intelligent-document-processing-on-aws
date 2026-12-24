@@ -984,12 +984,92 @@
             "Type": "Choice",
             "Choices": [
               {
+                "And": [
+                  {
+                    "Variable": "$.ShardPlan.external_callback",
+                    "IsPresent": true
+                  },
+                  {
+                    "Variable": "$.ShardPlan.external_callback",
+                    "BooleanEquals": true
+                  }
+                ],
+                "Next": "ExternalExtractionWaitStep"
+              },
+              {
                 "Variable": "$.ShardPlan.shard_mode",
                 "BooleanEquals": true,
                 "Next": "ExtractionShardMap"
               }
             ],
             "Default": "ExtractionStep"
+          },
+          "ExternalExtractionWaitStep": {
+            "Type": "Task",
+            "Comment": "Reached only in extraction.mode external, for a section with at least extraction.external.long_run_page_threshold pages. The Extraction function sends the agent the request and ends; the state then waits until the agent writes its response to the output bucket and ExternalExtractionCompletionFunction returns the token. ExtractionStep reads that response, so this state's result holds nothing. When the wait ends with no token (States.Timeout), ExtractionStep looks for the response once more, because the event can be lost while the response is there, and fails the section when it is missing. States.Timeout is in no retrier on purpose: a second wait could pay for a second agent run.",
+            "Resource": "arn:${Partition}:states:::lambda:invoke.waitForTaskToken",
+            "TimeoutSeconds": ${ExternalExtractionCallbackTimeoutSeconds},
+            "Parameters": {
+              "FunctionName": "${ExtractionFunctionArn}",
+              "Payload": {
+                "taskToken.$": "$$.Task.Token",
+                "execution_arn.$": "$.execution_arn",
+                "document.$": "$.document",
+                "section_id.$": "$.section_id"
+              }
+            },
+            "ResultPath": "$.ExternalExtractionWait",
+            "Retry": [
+              {
+                "ErrorEquals": [
+                  "Lambda.CodeArtifactUserPendingException",
+                  "Lambda.CodeArtifactUserDeletedException"
+                ],
+                "IntervalSeconds": 5,
+                "MaxAttempts": 5,
+                "BackoffRate": 2
+              },
+              {
+                "Comment": "The function that sends the request ran out of time, or the agent did not accept it in time. One retry, as in ExtractionStep.",
+                "ErrorEquals": [
+                  "Lambda.Unknown",
+                  "Sandbox.Timedout",
+                  "ExternalExtractionTimeout"
+                ],
+                "IntervalSeconds": 5,
+                "MaxAttempts": 1,
+                "BackoffRate": 1.0
+              },
+              {
+                "ErrorEquals": [
+                  "TransientError",
+                  "Lambda.ServiceException",
+                  "Lambda.AWSLambdaException",
+                  "Lambda.SdkClientException",
+                  "Lambda.TooManyRequestsException",
+                  "ServiceQuotaExceededException",
+                  "ThrottlingException",
+                  "ProvisionedThroughputExceededException",
+                  "RequestLimitExceeded",
+                  "ServiceUnavailableException",
+                  "InternalServerException",
+                  "InternalServerError"
+                ],
+                "IntervalSeconds": 10,
+                "MaxAttempts": 8,
+                "BackoffRate": 2.5
+              }
+            ],
+            "Catch": [
+              {
+                "ErrorEquals": [
+                  "States.Timeout"
+                ],
+                "ResultPath": "$.ExternalExtractionWait",
+                "Next": "ExtractionStep"
+              }
+            ],
+            "Next": "ExtractionStep"
           },
           "ExtractionShardMap": {
             "Type": "Map",

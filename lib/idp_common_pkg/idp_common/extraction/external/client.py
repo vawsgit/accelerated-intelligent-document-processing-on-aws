@@ -13,19 +13,14 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError, ReadTimeoutError
 
 from idp_common.extraction.external.contract import (
-    INVALID_RESPONSE,
     ExternalExtractionError,
     ExternalResult,
-    parse_response,
+    parse_answer,
 )
 from idp_common.timeout_budget import BOTOCORE_TOTAL_MAX_ATTEMPTS
-from idp_common.utils.metering import attach_failure_metering
 from idp_common.utils.transient_errors import TransientError, raise_if_transient
 
 _WHERE = "external extraction"
-
-#: The status that answers each mode. A failed run raises before this is consulted.
-_EXPECTED_STATUS = {"sync": "succeeded", "async": "accepted"}
 
 
 class ExternalExtractionTimeout(Exception):
@@ -102,18 +97,8 @@ def invoke_external_extraction(
         raise_if_transient(e, _WHERE)
         raise ExternalExtractionError(code, str(e)) from e
 
-    result = parse_response(body)
-    expected = _EXPECTED_STATUS[request["mode"]]
-    problem = None
-    if result.request_id != request["request_id"]:
-        problem = "the agent answered another request"
-    elif result.status != expected:
-        problem = (
-            f"the agent answered '{result.status}' to a '{request['mode']}' request, "
-            f"which needs '{expected}'"
-        )
-    if problem:
-        raise attach_failure_metering(
-            ExternalExtractionError(INVALID_RESPONSE, problem), result.metering
-        )
-    return result
+    return parse_answer(
+        body,
+        request["request_id"],
+        "accepted" if request["mode"] == "async" else "succeeded",
+    )

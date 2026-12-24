@@ -102,6 +102,7 @@ RUN_STEPS: tuple[RunStep, ...] = (
                 "ExtractionPlanStep",
                 "ShardExtractionStep",
                 "ExtractionMergeStep",
+                "ExternalExtractionWaitStep",
                 "ExtractionStep",
             )
         },

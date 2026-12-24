@@ -675,6 +675,19 @@ Parameters:
     MinValue: 300
     MaxValue: 31536000
 
+  ExternalExtractionCallbackTimeoutSeconds:
+    Type: Number
+    Default: 7200
+    Description: >-
+      Maximum seconds the workflow waits for the response of an external
+      extraction agent that works in the background (default 7200 = 2 hours).
+      Only affects profiles with extraction.mode external and a page threshold
+      for background runs. When it passes without a response, the section fails.
+      Keep it below WorkflowExecutionTimeoutSeconds, which otherwise ends the
+      execution first.
+    MinValue: 60
+    MaxValue: 86400
+
   BDACallbackTimeoutSeconds:
     Type: Number
     Default: 7200
@@ -2106,6 +2119,7 @@ Metadata:
           - QueueStalledAgeThresholdSeconds
           - WorkflowExecutionTimeoutSeconds
           - BDACallbackTimeoutSeconds
+          - ExternalExtractionCallbackTimeoutSeconds
           - LogLevel
           - LogRetentionDays
           - ManageApiGatewayAccountSettings
@@ -2192,6 +2206,8 @@ Metadata:
         default: "Workflow Execution Timeout (seconds; default 6 hours)"
       BDACallbackTimeoutSeconds:
         default: "BDA Callback Timeout (seconds)"
+      ExternalExtractionCallbackTimeoutSeconds:
+        default: "External Extraction Callback Timeout (seconds)"
       MaxConcurrentWorkflows:
         default: "Maximum Concurrent Workflows"
       DataRetentionInDays:
@@ -4388,6 +4404,7 @@ Resources:
         ExecutionTimeThresholdMs: !Ref ExecutionTimeThresholdMs
         ConfidenceUnavailableThreshold: !Ref ConfidenceUnavailableThreshold
         BDACallbackTimeoutSeconds: !Ref BDACallbackTimeoutSeconds
+        ExternalExtractionCallbackTimeoutSeconds: !Ref ExternalExtractionCallbackTimeoutSeconds
         WorkflowExecutionTimeoutSeconds: !Ref WorkflowExecutionTimeoutSeconds
         BedrockGuardrailId: !Ref BedrockGuardrailId
         BedrockGuardrailVersion: !Ref BedrockGuardrailVersion
@@ -6642,9 +6659,10 @@ Resources:
     DeletionPolicy: RetainExceptOnCreate
     Properties:
       # Review queues: consumers trigger on <document>/review/status.json (the
-      # review status contract, idp_common/review_queues/README.md). Only two
-      # rules here match aws.s3, both filtered to other buckets, so this can't
-      # loop into queue_sender.
+      # review status contract, idp_common/review_queues/README.md). External
+      # extraction: ExternalResultWrittenRule in patterns/unified matches
+      # *.response.json. The rules here that match aws.s3 are filtered to other
+      # buckets, so this can't loop into queue_sender.
       NotificationConfiguration:
         EventBridgeConfiguration:
           EventBridgeEnabled: true
