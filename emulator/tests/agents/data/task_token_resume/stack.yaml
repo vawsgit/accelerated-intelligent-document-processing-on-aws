@@ -1,0 +1,171 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+# The smallest workflow that waits for a task token and resumes from an S3 event:
+#
+#   Wait (stores its token) ... object in the output bucket -> rule -> Resume (sends it)
+AWSTemplateFormatVersion: "2010-09-09"
+
+Parameters:
+  OutputBucket:
+    Type: String
+
+Resources:
+  # Holds one row, the token of the step that waits.
+  Tokens:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: PK, AttributeType: S}]
+      KeySchema: [{AttributeName: PK, KeyType: HASH}]
+
+  WaitRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: store-the-token
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt Tokens.Arn
+
+  WaitFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt WaitRole.Arn
+      Timeout: 15
+      Environment: {Variables: {TOKENS: !Ref Tokens}}
+      Code:
+        ZipFile: |
+          import os
+
+          import boto3
+
+
+          def handler(event, context):
+              boto3.client("dynamodb").put_item(
+                  TableName=os.environ["TOKENS"],
+                  Item={"PK": {"S": "token"}, "Token": {"S": event["task_token"]}},
+              )
+
+  WorkflowRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: states.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: call-the-waiting-function
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt WaitFunction.Arn
+
+  Workflow:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      RoleArn: !GetAtt WorkflowRole.Arn
+      Definition:
+        StartAt: WaitForResult
+        States:
+          WaitForResult:
+            Type: Task
+            Resource: !Sub arn:${AWS::Partition}:states:::lambda:invoke.waitForTaskToken
+            # Without it, a token that is never sent would hold the test for a year.
+            TimeoutSeconds: 120
+            Parameters:
+              FunctionName: !GetAtt WaitFunction.Arn
+              Payload: {task_token.$: $$.Task.Token}
+            End: true
+
+  ResumeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: send-the-token
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt Tokens.Arn
+              - Effect: Allow
+                Action: states:SendTaskSuccess
+                Resource: !Ref Workflow
+
+  ResumeFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt ResumeRole.Arn
+      Timeout: 15
+      Environment: {Variables: {TOKENS: !Ref Tokens}}
+      Code:
+        # It sends the key of whichever object it was called for, so the workflow's output
+        # says which one that was.
+        ZipFile: |
+          import json
+          import os
+
+          import boto3
+
+
+          def handler(event, context):
+              row = boto3.client("dynamodb").get_item(
+                  TableName=os.environ["TOKENS"],
+                  Key={"PK": {"S": "token"}},
+                  ConsistentRead=True,
+              )["Item"]
+              boto3.client("stepfunctions").send_task_success(
+                  taskToken=row["Token"]["S"],
+                  output=json.dumps({"resumed_by": event["detail"]["object"]["key"]}),
+              )
+
+  ResultWritten:
+    Type: AWS::Events::Rule
+    Properties:
+      EventPattern:
+        source: [aws.s3]
+        detail-type: [Object Created]
+        detail:
+          bucket: {name: [!Ref OutputBucket]}
+          object: {key: [{suffix: /external/result.json}]}
+      Targets:
+        - Id: resume
+          Arn: !GetAtt ResumeFunction.Arn
+
+  ResultWrittenMayCallResume:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ResumeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ResultWritten.Arn
+
+Outputs:
+  Tokens:
+    Value: !Ref Tokens
+  Workflow:
+    Value: !Ref Workflow

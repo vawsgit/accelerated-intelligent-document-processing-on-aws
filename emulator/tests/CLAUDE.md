@@ -43,6 +43,7 @@ assert.
 | [`install`](install/CLAUDE.md) | What the stack holds after a deployment: resources, outputs, the default configuration |
 | [`ingest`](ingest/CLAUDE.md) | What happens between an upload and the start of its workflow: events, queues, the workflow limit |
 | [`processing`](processing/CLAUDE.md) | What the document workflow does: OCR to summarization, shards, retries, failures |
+| [`agents`](agents/CLAUDE.md) | What passes between the application and an agent: chat and analytics agents, and external agents the application calls |
 | [`access`](access/CLAUDE.md) | Who gets in: sign-in, sessions, the REST API's answers to them |
 | [`cli`](cli/CLAUDE.md) | What an `idp-cli` command does to a running stack |
 | [`web_ui`](web_ui/CLAUDE.md) | What a user sees and does in the browser |
@@ -57,7 +58,6 @@ test.
 | `evaluation` | Baselines, test sets, Test Studio runs and reporting data |
 | `discovery` | Finding document classes from sample documents |
 | `workflows` | Case workflows, their triggers and their decisions |
-| `agents` | Chat and analytics agents, and external agents the application calls |
 
 A test that crosses themes goes where its last assertion is. For example, an upload through
 the browser that checks the result on the screen is `web_ui`. An upload that checks the
