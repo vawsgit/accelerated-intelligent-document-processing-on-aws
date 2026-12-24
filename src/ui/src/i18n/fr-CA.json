@@ -7459,6 +7459,10 @@
     "message": "La confiance intégrée est configurée, mais cette classe déclare des champs de liste (le tableau instances d’une classe multi-instance compte); pour ses sections, le système dorsal envoie donc l’invite d’extraction DE BASE affichée ici ({setting}) et évalue la confiance dans un passage distinct, car Simple avec confiance intégrée perd des lignes de liste sans avertissement. Pour conserver 1S-TopK sur cette classe, définissez {snippet} sur celle-ci une fois que vous avez vérifié que ses listes reviennent complètes.",
     "sourceHash": "eec9fdb10c6ef2be"
   },
+  "configuration.promptPreview.extractionExternal": {
+    "message": "Un agent externe extrait chaque section et construit sa propre invite; il n’y a donc aucune invite d’extraction à prévisualiser. L’agent reçoit le schéma de la classe ainsi que les emplacements des images et du texte des pages.",
+    "sourceHash": "cee5c29a6e229449"
+  },
   "configuration.promptPreview.extractionIntegrated": {
     "message": "Mode de confiance intégrée : affichage du gabarit d’extraction et de confiance (une seule inférence produit la valeur et la confiance).",
     "sourceHash": "2df9b7fde343793c"
@@ -11627,6 +11631,10 @@
     "message": "Rapport de traitement non disponible",
     "sourceHash": "916792c6e8028658"
   },
+  "documents.processingReport.outcome.agent": {
+    "message": "Agent",
+    "sourceHash": "11b39c93777e8f1f"
+  },
   "documents.processingReport.outcome.agentic": {
     "message": "Extraction par agent",
     "sourceHash": "d8b7f1b5c2781b04"
@@ -11646,6 +11654,14 @@
   "documents.processingReport.outcome.dataExtracted": {
     "message": "Données extraites",
     "sourceHash": "81ba10cea74f327d"
+  },
+  "documents.processingReport.outcome.external": {
+    "message": "Extraction par un agent externe",
+    "sourceHash": "0dbbd4587b882fad"
+  },
+  "documents.processingReport.outcome.externalTimed": {
+    "message": "Extraction par un agent externe · {seconds} s",
+    "sourceHash": "e88716889f67f749"
   },
   "documents.processingReport.outcome.failed": {
     "message": "Échec",
@@ -11670,6 +11686,10 @@
   "documents.processingReport.outcome.methodAgenticWithParser": {
     "message": "Agentique + analyseur de tableaux",
     "sourceHash": "e1686071a623271c"
+  },
+  "documents.processingReport.outcome.methodExternal": {
+    "message": "Agent externe",
+    "sourceHash": "41883df464c66e5e"
   },
   "documents.processingReport.outcome.methodStandard": {
     "message": "Standard",

@@ -625,6 +625,20 @@ describe('PromptPreview token accounting', () => {
     return Number(match[1].replace(/,/g, ''));
   };
 
+  it('External shows that the agent builds its own prompt, and no extraction prompt', async () => {
+    render(<PromptPreview formValues={configWith({ mode: 'external', confidence: { enabled: true, mode: 'integrated' } })} />);
+    await showExtractionStep();
+    expect(screen.getByText(/external agent extracts each section and builds its own prompt/)).toBeTruthy();
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.queryByText('Total (est.)')).toBeNull();
+    expect(document.body.textContent).not.toContain('document extraction expert');
+
+    // Integrated confidence does not apply, so the Assessment step sends its own prompt.
+    await showStep('Confidence Assessment');
+    expect(screen.getByText(/Separate confidence mode/)).toBeTruthy();
+    expect(screen.getAllByRole('tab').length).toBeGreaterThan(0);
+  });
+
   it('Simple with forcing off is unchanged: no tab, no tool-schema stat', async () => {
     render(<PromptPreview formValues={configWith({ mode: 'simple' })} />);
     await showExtractionStep();

@@ -7459,6 +7459,10 @@
     "defaultMessage": "Integrated confidence is configured, but this class declares list fields (a multi-instance class's instances array counts), so for its sections the backend sends the PLAIN extraction prompt shown here ({setting}) and scores confidence in a separate pass — Simple + integrated loses list rows silently. To keep 1S-TopK on this class, set {snippet} on it once you have verified its lists come back complete.",
     "description": "Note above the Extraction step of the Preview prompts dialog in Simple mode with integrated confidence, when the class has list fields. {setting} is a configuration key and {snippet} a configuration line; neither is translated. 1S-TopK is the name of a prompt technique, not translated."
   },
+  "configuration.promptPreview.extractionExternal": {
+    "defaultMessage": "An external agent extracts each section and builds its own prompt, so there is no extraction prompt to preview. The agent receives the class schema and the locations of the page images and text.",
+    "description": "Shown instead of the prompt in the Extraction step of the Preview prompts dialog when the extraction mode is External: an AI agent that the customer hosts does the extraction."
+  },
   "configuration.promptPreview.extractionIntegrated": {
     "defaultMessage": "Integrated confidence mode: showing the extraction + confidence template (one inference emits value and confidence).",
     "description": "Note above the Extraction step of the Preview prompts dialog when confidence scoring is integrated into extraction."
@@ -11627,6 +11631,10 @@
     "defaultMessage": "Processing report not available",
     "description": "Shown in place of the edit page's Processing Report when the open section's result records no processing metadata."
   },
+  "documents.processingReport.outcome.agent": {
+    "defaultMessage": "Agent",
+    "description": "Label of the cell of the Extraction Outcome panel, in the edit page's Processing Report, that names the external AI agent the section was extracted with. It replaces the Model label."
+  },
   "documents.processingReport.outcome.agentic": {
     "defaultMessage": "Agentic extraction",
     "description": "Line under the Extraction Outcome heading of the edit page's Processing Report when the section was extracted by the agentic method, without an extraction time."
@@ -11646,6 +11654,14 @@
   "documents.processingReport.outcome.dataExtracted": {
     "defaultMessage": "Data extracted",
     "description": "Label of the cell of the Extraction Outcome panel, in the edit page's Processing Report, that counts the data the extraction produced."
+  },
+  "documents.processingReport.outcome.external": {
+    "defaultMessage": "External agent extraction",
+    "description": "Line under the Extraction Outcome heading of the edit page's Processing Report when an AI agent that the customer hosts extracted the section, without an extraction time."
+  },
+  "documents.processingReport.outcome.externalTimed": {
+    "defaultMessage": "External agent extraction · {seconds}s",
+    "description": "Line under the Extraction Outcome heading of the edit page's Processing Report when an AI agent that the customer hosts extracted the section. {seconds} is how long the extraction took, in seconds with one decimal, such as 12.3; s is the symbol for seconds."
   },
   "documents.processingReport.outcome.failed": {
     "defaultMessage": "Failed",
@@ -11670,6 +11686,10 @@
   "documents.processingReport.outcome.methodAgenticWithParser": {
     "defaultMessage": "Agentic + table parser",
     "description": "Value of the Method cell in the edit page's Processing Report: the agentic extraction method, which also used the deterministic table parser."
+  },
+  "documents.processingReport.outcome.methodExternal": {
+    "defaultMessage": "External agent",
+    "description": "Value of the Method cell in the edit page's Processing Report: an AI agent that the customer hosts did the extraction."
   },
   "documents.processingReport.outcome.methodStandard": {
     "defaultMessage": "Standard",

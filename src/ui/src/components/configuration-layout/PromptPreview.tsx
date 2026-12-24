@@ -112,6 +112,7 @@ const messages = defineMessages<{
   extractionDowngraded: { readonly setting: string; readonly snippet: string };
   extractionIntegrated: NoMessageValues;
   extractionOnly: NoMessageValues;
+  extractionExternal: NoMessageValues;
   confidenceOff: NoMessageValues;
   confidenceIntegrated: NoMessageValues;
   confidenceSeparate: NoMessageValues;
@@ -461,6 +462,13 @@ const messages = defineMessages<{
     id: 'configuration.promptPreview.extractionOnly',
     defaultMessage: 'Showing the extraction-only template (confidence scoring is off or runs separately).',
     description: 'Note above the Extraction step of the Preview prompts dialog when confidence scoring is off or separate.',
+  },
+  extractionExternal: {
+    id: 'configuration.promptPreview.extractionExternal',
+    defaultMessage:
+      'An external agent extracts each section and builds its own prompt, so there is no extraction prompt to preview. The agent receives the class schema and the locations of the page images and text.',
+    description:
+      'Shown instead of the prompt in the Extraction step of the Preview prompts dialog when the extraction mode is External: an AI agent that the customer hosts does the extraction.',
   },
   confidenceOff: {
     id: 'configuration.promptPreview.confidenceOff',
@@ -1264,12 +1272,16 @@ const boolish = (value: unknown, whenAbsent: boolean): boolean => {
  * ``ExtractionConfig.reconcile_mode_and_agentic``: ``mode`` is authoritative
  * when present, and a legacy config that omits it has the mode inferred from
  * ``agentic.enabled``. Everything mode-dependent below goes through this, so
- * "Simple" and "Advanced" mean in the preview exactly what they mean server-side.
+ * "Simple", "Advanced" and "External" mean in the preview exactly what they mean
+ * server-side.
  */
-export const extractionModeOf = (formValues: Record<string, unknown> | null | undefined): 'simple' | 'advanced' => {
+export const extractionModeOf = (formValues: Record<string, unknown> | null | undefined): 'simple' | 'advanced' | 'external' => {
   const extraction = (formValues?.extraction as Record<string, unknown>) || {};
   const raw = extraction.mode;
-  if (typeof raw === 'string' && raw.trim()) return raw.trim().toLowerCase() === 'advanced' ? 'advanced' : 'simple';
+  if (typeof raw === 'string' && raw.trim()) {
+    const mode = raw.trim().toLowerCase();
+    return mode === 'advanced' || mode === 'external' ? mode : 'simple';
+  }
   const agentic = (extraction.agentic as Record<string, unknown>) || {};
   return boolish(agentic.enabled, false) ? 'advanced' : 'simple';
 };
@@ -1399,7 +1411,9 @@ export const classPromptConfidenceFallback = (
   const confidence = (extraction.confidence as Record<string, unknown>) || {};
   if (String(confidence.mode ?? 'separate') !== 'integrated') return null;
   if (!boolish(confidence.enabled, true)) return null;
-  if (extractionModeOf(formValues) === 'simple') return 'simple';
+  const mode = extractionModeOf(formValues);
+  if (mode === 'external') return null; // the class prompt is not sent
+  if (mode === 'simple') return 'simple';
   const agentic = (extraction.agentic as Record<string, unknown>) || {};
   const strategy =
     String(agentic.integrated_confidence_strategy ?? '')
@@ -2147,8 +2161,12 @@ const PromptPreview = ({ formValues }: PromptPreviewProps): React.JSX.Element =>
   const stepConfig = useMemo(() => stepConfigFor(sentConfig), [stepConfigFor, sentConfig]);
   const rawStepConfig = useMemo(() => stepConfigFor(formValues || {}), [stepConfigFor, formValues]);
 
+  const externalMode = extractionModeOf(formValues) === 'external';
+  // An external agent builds its own extraction prompt, so there is none to preview.
+  const externalExtraction = externalMode && selectedStep === 'extraction';
+
   // Whether this step needs a class selection
-  const needsClassSelection = selectedStep === 'extraction' || selectedStep === 'confidence';
+  const needsClassSelection = (selectedStep === 'extraction' && !externalExtraction) || selectedStep === 'confidence';
 
   // Get selected class schema
 
@@ -2298,34 +2316,46 @@ const PromptPreview = ({ formValues }: PromptPreviewProps): React.JSX.Element =>
   // The copy button's failure text is the same on every tab.
   const copyFailed = intl.formatMessage(messages.copyFailed);
 
+  const controls = (
+    <Container>
+      <ColumnLayout columns={needsClassSelection ? 2 : 1}>
+        <FormField label={intl.formatMessage(messages.stepLabel)} description={intl.formatMessage(messages.stepDescription)}>
+          <Select
+            selectedOption={availableSteps.find((s) => s.value === selectedStep) || null}
+            onChange={({ detail }) => setSelectedStep(detail.selectedOption.value as StepName)}
+            options={availableSteps}
+          />
+        </FormField>
+
+        {needsClassSelection && (
+          <FormField label={intl.formatMessage(messages.classLabel)} description={intl.formatMessage(messages.classDescription)}>
+            <Select
+              selectedOption={classOptions.find((o) => o.value === selectedClassId) || null}
+              onChange={({ detail }) => setSelectedClassId(detail.selectedOption.value ?? null)}
+              options={classOptions}
+              placeholder={intl.formatMessage(messages.classPlaceholder)}
+              empty={intl.formatMessage(messages.classEmpty)}
+            />
+          </FormField>
+        )}
+      </ColumnLayout>
+    </Container>
+  );
+
+  if (externalExtraction) {
+    return (
+      <SpaceBetween size="m">
+        {controls}
+        <Alert type="info">{intl.formatMessage(messages.extractionExternal)}</Alert>
+      </SpaceBetween>
+    );
+  }
+
   return (
     <SpaceBetween size="m">
       <style>{promptPreviewStyles}</style>
 
-      {/* Controls row */}
-      <Container>
-        <ColumnLayout columns={needsClassSelection ? 2 : 1}>
-          <FormField label={intl.formatMessage(messages.stepLabel)} description={intl.formatMessage(messages.stepDescription)}>
-            <Select
-              selectedOption={availableSteps.find((s) => s.value === selectedStep) || null}
-              onChange={({ detail }) => setSelectedStep(detail.selectedOption.value as StepName)}
-              options={availableSteps}
-            />
-          </FormField>
-
-          {needsClassSelection && (
-            <FormField label={intl.formatMessage(messages.classLabel)} description={intl.formatMessage(messages.classDescription)}>
-              <Select
-                selectedOption={classOptions.find((o) => o.value === selectedClassId) || null}
-                onChange={({ detail }) => setSelectedClassId(detail.selectedOption.value ?? null)}
-                options={classOptions}
-                placeholder={intl.formatMessage(messages.classPlaceholder)}
-                empty={intl.formatMessage(messages.classEmpty)}
-              />
-            </FormField>
-          )}
-        </ColumnLayout>
-      </Container>
+      {controls}
 
       {/* Settings-aware note: which composed prompt is shown for this step */}
       {(selectedStep === 'extraction' || selectedStep === 'confidence') &&
@@ -2428,7 +2458,7 @@ const PromptPreview = ({ formValues }: PromptPreviewProps): React.JSX.Element =>
                 <FormattedMessage {...messages.confidenceStepClassFallback} />
               </Alert>
             );
-          } else if (mode === 'integrated') {
+          } else if (mode === 'integrated' && !externalMode) {
             msg = intl.formatMessage(messages.confidenceIntegrated);
           } else {
             msg = `${intl.formatMessage(messages.confidenceSeparate)} ${bbox}`;
