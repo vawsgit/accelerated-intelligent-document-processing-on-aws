@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws/external-extraction-request-1.json",
+  "title": "IDP external extraction request",
+  "description": "The JSON payload the accelerator sends to an external extraction agent for one document section. See idp_common/extraction/README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract_version", "request_id", "deadline", "mode", "section"],
+  "properties": {
+    "contract_version": {
+      "description": "The contract version. A changed or added field needs a new version.",
+      "const": "1"
+    },
+    "request_id": {
+      "description": "SHA-256 hex digest of '<workflow execution ARN>|<section id>'. The same on every retry of the section, so an agent that stored its answer can return it again instead of repeating paid work. Also the runtime session ID of the call.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "trace_id": {
+      "description": "AWS X-Ray trace ID of the document's processing, for joining the agent's telemetry to the accelerator's. Absent when the document has none.",
+      "type": "string"
+    },
+    "deadline": {
+      "description": "UTC time, for example 2026-12-24T10:15:00Z, after which the accelerator no longer reads the answer. The agent stops before it and answers 'failed'.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "mode": {
+      "description": "'sync': the agent answers this call with the result. 'async': the agent answers 'accepted' and later writes the response object to result_uri.",
+      "enum": ["sync", "async"]
+    },
+    "result_uri": {
+      "description": "Amazon S3 URI the agent writes its response object to. Present only when mode is 'async'.",
+      "type": "string",
+      "pattern": "^s3://[^/]+/.+$"
+    },
+    "section": {
+      "description": "The section to extract: consecutive or related pages that were given one class.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "document_id",
+        "section_id",
+        "class_name",
+        "class_schema",
+        "pages"
+      ],
+      "properties": {
+        "document_id": {
+          "description": "The accelerator's ID of the document.",
+          "type": "string",
+          "minLength": 1
+        },
+        "section_id": {
+          "description": "The section's ID, unique within the document.",
+          "type": "string",
+          "minLength": 1
+        },
+        "class_name": {
+          "description": "The document class of the section.",
+          "type": "string",
+          "minLength": 1
+        },
+        "class_schema": {
+          "description": "JSON Schema of the class. The result object follows it. Keys that start 'x-aws-idp-' are the accelerator's own annotations.",
+          "type": "object"
+        },
+        "pages": {
+          "description": "Every page of the section, in page order.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["page_id", "image_uri", "text_uri"],
+            "properties": {
+              "page_id": {
+                "description": "The page's ID, unique within the document.",
+                "type": "string",
+                "minLength": 1
+              },
+              "image_uri": {
+                "description": "Amazon S3 URI of the page image.",
+                "type": "string",
+                "pattern": "^s3://[^/]+/.+$"
+              },
+              "text_uri": {
+                "description": "Amazon S3 URI of the page's OCR text.",
+                "type": "string",
+                "pattern": "^s3://[^/]+/.+$"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "if": { "properties": { "mode": { "const": "async" } } },
+  "then": { "required": ["result_uri"] },
+  "else": { "not": { "required": ["result_uri"] } }
+}

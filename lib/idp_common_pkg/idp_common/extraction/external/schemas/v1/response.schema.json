@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws/external-extraction-response-1.json",
+  "title": "IDP external extraction response",
+  "description": "What an external extraction agent answers for one document section: the body of a 'sync' call, or the object an 'async' run writes to result_uri. See idp_common/extraction/README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract_version", "request_id", "status"],
+  "properties": {
+    "contract_version": {
+      "description": "The contract version of the request this answers.",
+      "const": "1"
+    },
+    "request_id": {
+      "description": "The request_id of the request this answers.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "status": {
+      "description": "'succeeded': result holds the extracted fields. 'failed': error says why. 'accepted': an 'async' run started, and the final response follows at result_uri.",
+      "enum": ["succeeded", "failed", "accepted"]
+    },
+    "replayed": {
+      "description": "True when this is the stored answer to an earlier request with the same request_id. Its usage is the original run's usage, which the accelerator has not saved, because the attempt that first received it saved nothing. The accelerator therefore meters it.",
+      "type": "boolean",
+      "default": false
+    },
+    "result": {
+      "description": "The extracted fields, following the request's class_schema.",
+      "type": "object"
+    },
+    "error": {
+      "description": "Why the run failed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "description": "Short stable identifier of the cause, for example schema_unsupported.",
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "description": "Explanation for an operator. It is logged and shown, so it must not contain document content.",
+          "type": "string"
+        }
+      }
+    },
+    "usage": {
+      "description": "Tokens of every model call the run made, one entry per model, also when the run failed. Empty when it called no model.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "model_id",
+          "inputTokens",
+          "outputTokens",
+          "totalTokens",
+          "cacheReadInputTokens",
+          "cacheWriteInputTokens"
+        ],
+        "properties": {
+          "model_id": {
+            "description": "The Amazon Bedrock model ID or inference profile ID the agent called. The accelerator prices the usage by it.",
+            "type": "string",
+            "minLength": 1
+          },
+          "inputTokens": {
+            "description": "Input tokens that were not read from or written to the prompt cache, as Amazon Bedrock reports them.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "outputTokens": {
+            "description": "Generated tokens.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalTokens": {
+            "description": "Total tokens, as Amazon Bedrock reports them.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "cacheReadInputTokens": {
+            "description": "Input tokens read from the prompt cache. 0 without caching.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "cacheWriteInputTokens": {
+            "description": "Input tokens written to the prompt cache. 0 without caching.",
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "latency_ms": {
+      "description": "Milliseconds the run took, measured by the agent.",
+      "type": "number",
+      "minimum": 0
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["status"],
+        "properties": { "status": { "const": "succeeded" } }
+      },
+      "then": { "required": ["result", "usage"] }
+    },
+    {
+      "if": {
+        "required": ["status"],
+        "properties": { "status": { "const": "failed" } }
+      },
+      "then": { "required": ["error", "usage"] }
+    }
+  ]
+}
