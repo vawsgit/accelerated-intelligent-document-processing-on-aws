@@ -2765,12 +2765,12 @@ Use these metrics to:
 - Detect quality issues requiring configuration tuning
 - Measure cost savings vs LLM-only extraction
 
-## External extraction contract (`idp_common.extraction.external`)
+## External extraction (`idp_common.extraction.external`)
 
 This subpackage lets an agent hosted on Amazon Bedrock AgentCore Runtime extract one
 section in place of the accelerator's own model calls. It holds the versioned contract
-between the two and the one function that calls the agent. No configuration setting
-selects it yet, so no pipeline step uses it.
+between the two and the one function that calls the agent. `extraction.mode: external`
+selects it. The user guide is [External Extraction](../../../../docs/external-extraction/index.md).
 
 ```python
 from idp_common.extraction.external import build_request, invoke_external_extraction
@@ -2780,6 +2780,29 @@ answer = invoke_external_extraction(runtime_arn, qualifier, request, read_timeou
 answer.result    # the extracted fields
 answer.metering  # {"Extraction/bedrock/<model id>": {"inputTokens": ...}}
 ```
+
+### How `ExtractionService` uses it
+
+`process_document_section` handles an excluded section first, then hands an external section to
+`_process_section_externally`. That method:
+
+1. Raises `ValueError` in a Region whose name starts with `us-gov-`.
+2. Loads the page texts and the class schema. It loads no image and builds no prompt. A class
+   with no fields gets the same stub as in the other modes, and the agent is not called.
+3. Calls the agent with a `sync` request. Its deadline is the end of the Lambda invocation, given
+   as `deadline_epoch`, minus `lambda_deadline.DEADLINE_RESERVE_SECONDS`, which is the time left
+   to save the answer. With no `deadline_epoch` it is 15 minutes from the call.
+4. Holds the answer to the checks of a simple-mode answer: the multi-instance wrapper, the schema
+   filter, coercion and validation. `validation.fail_action: escalate` only records the failure,
+   because this mode makes no extraction model call.
+5. Saves the result with `_save_results`. It never writes `explainability_info`, so the separate
+   Assessment step scores the section, also when integrated confidence is configured.
+
+The metadata has `extraction_method: external`, `extraction_model: <runtime name>/<qualifier>`,
+and `external_agent` with `runtime_arn`, `qualifier` and `replayed`. `_extraction_method()` is the
+one place that names the method (`traditional`, `agentic` or `external`).
+
+`plan_section_shards` returns a single pass, because the agent decides whether to split.
 
 ### The contract is two JSON Schema files
 
@@ -2807,13 +2830,16 @@ workflow owns the retries, and matches on the exception's name.
 
 | Failure | Raised as |
 |---|---|
-| Throttling, service quota, unavailable service, internal service error, retryable conflict, transport failure or read timeout | `TransientError`, which the workflow retries |
+| Throttling, service quota, unavailable service, internal service error, retryable conflict or transport failure | `TransientError`, which the workflow retries up to eight times |
+| No answer within `read_timeout` | `ExternalExtractionTimeout`, which the workflow retries once, because each retry waits just as long |
 | Access denied, runtime not found, refused request, error inside the agent's runtime | `ExternalExtractionError` with the AWS error code in `code` |
 | A `failed` response | `ExternalExtractionError` with the agent's own `code` |
 | A response that breaks the contract, answers another request, or has a status that does not fit the mode | `ExternalExtractionError` with `code` set to `invalid_response` |
 
-`ExternalExtractionError` sets `retry_later = False`, so the agent's own message can never
-make a failure count as transient. An error about a broken contract names the field and
+Both `External…` errors set `retry_later = False`, so the text of the message, which can be
+the agent's own, can never make a failure count as transient. `ExtractionService` raises them
+unchanged: the code that rewrites Bedrock's own errors, such as `input is too long`, does not
+read them. An error about a broken contract names the field and
 the rule, and never the value, because the value can be document content.
 
 ### Usage is metered even when the run fails
@@ -2824,6 +2850,14 @@ reporting need no change. When a response fails but its `usage` is valid, the ra
 error carries the metering, and `utils.failure_metering(error)` returns it. A replayed
 answer is metered too, because the attempt that first received it saved nothing. The
 accelerator trusts the counts the agent reports.
+
+The Extraction handler records the usage of a failed section with `record_failed_attempt`, and
+only when `is_transient_error` says that no transient retry follows. An agent that replays its
+answer to a retry reports the same usage again, so recording it before the retry would count one
+run twice.
+
+`ExtractionService` also publishes `ExternalAgentLatency` and the token metrics for each call.
+A metric that CloudWatch refuses is logged and does not fail the section.
 
 ## Future Enhancements
 

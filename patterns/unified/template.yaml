@@ -2496,11 +2496,39 @@ Resources:
               mode:
                 type: string
                 title: Extraction mode
-                enum: ["simple", "advanced"]
-                enumLabels: { "simple": "Simple - single pass (default)", "advanced": "Advanced - sharded, for large documents" }
+                enum: ["simple", "advanced", "external"]
+                enumLabels: { "simple": "Simple - single pass (default)", "advanced": "Advanced - sharded, for large documents", "external": "External - your own agent on AgentCore" }
                 default: "simple"
                 order: 1
-                description: "Simple is fast and cheap, best for short documents. Advanced is the robust engine for large documents, big tables and completeness, and shows the Advanced extraction settings below; recommended with Anthropic Claude models."
+                description: "Simple is fast and cheap, best for short documents. Advanced is the robust engine for large documents, big tables and completeness, and shows the Advanced extraction settings below; recommended with Anthropic Claude models. External sends each section to an agent you host on Amazon Bedrock AgentCore Runtime, named in the External agent settings below; the model and prompt settings then do not apply. Not available in AWS GovCloud (US). [Learn more](https://aws-solutions-library-samples.github.io/accelerated-intelligent-document-processing-on-aws/external-extraction/)"
+              external:
+                type: object
+                sectionLabel: External agent settings
+                description: "The agent that extracts every section when Extraction mode is 'external'. It must follow the external extraction contract. The solution checks, stores, prices and scores what it returns."
+                order: 1.5
+                dependsOn: { field: "extraction.mode", value: "external" }
+                properties:
+                  runtime_arn:
+                    type: string
+                    title: Agent runtime ARN
+                    format: single-line
+                    description: "Required. ARN of the agent's AgentCore runtime, in this account and Region. The runtime's name must start with GENAIIDP_, because the solution has permission to call no other runtime."
+                    default: ""
+                    order: 0
+                  qualifier:
+                    type: string
+                    title: Agent endpoint
+                    format: single-line
+                    description: "Required. Name of the runtime endpoint to call, which selects the agent's version. DEFAULT follows the newest version, so results can change when the agent's owner deploys."
+                    default: ""
+                    order: 1
+                  contract_version:
+                    type: string
+                    title: Contract version
+                    enum: ["1"]
+                    description: "Version of the request and response contract that the agent follows."
+                    default: "1"
+                    order: 2
               prompt_cache:
                 type: string
                 title: Prompt caching
@@ -2508,6 +2536,7 @@ Resources:
                 enumLabels: { "auto": "Auto - use cache points (default)", "off": "Off - no cache points" }
                 default: "auto"
                 order: 1.05
+                showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
                 description: "'auto' (default): every <<CACHEPOINT>> marker in the extraction prompts becomes a Bedrock cache point on models that support it. 'off': send no cache points. A cache write is billed at 1.25x input price and pays back only when a second request with the same prefix arrives inside the 5-minute TTL, so a low-volume deployment that processes one document of a class per TTL pays about +25% on the prefix for nothing - choose 'off' there. Each model also has a minimum cacheable prefix (512 to 4,096 tokens); below it a cache point silently does nothing, which 'idp-cli config validate' warns about per class. Applies to extraction only."
               row_shortfall_action:
                 type: string
@@ -2646,13 +2675,13 @@ Resources:
               coercion:
                 type: object
                 sectionLabel: Value Coercion
-                description: "Deterministically repairs type/format mismatches in the extraction result before it is validated - currency and thousands separators in either convention into a number field, named-month and unambiguous numeric dates into a 'format: date' field, boolean-ish strings into a boolean. Costs nothing (no model call) and every change is recorded in the section's metadata. Applies to Simple extraction only (Advanced already coerces through its generated model), so this is shown only when Extraction mode is 'simple'."
+                description: "Deterministically repairs type/format mismatches in the extraction result before it is validated - currency and thousands separators in either convention into a number field, named-month and unambiguous numeric dates into a 'format: date' field, boolean-ish strings into a boolean. Costs nothing (no model call) and every change is recorded in the section's metadata. Applies to Simple and External extraction (Advanced already coerces through its generated model), so this is hidden when Extraction mode is 'advanced'."
                 # Fractional slots keep these two next to the other
                 # result-handling groups (confidence 3, geometry 4) without
                 # colliding with model (5) / model_lambda_hook_arn (6), whose
                 # integer slots are already taken.
                 order: 4.1
-                dependsOn: { field: "extraction.mode", value: "simple" }
+                dependsOn: { field: "extraction.mode", values: ["simple", "external"] }
                 properties:
                   enabled:
                     type: boolean
@@ -2670,7 +2699,7 @@ Resources:
               validation:
                 type: object
                 sectionLabel: Schema Validation & Escalation
-                description: "Validates the extraction result against the full class JSON Schema (notably 'format' keywords like date/email/uuid that the model's type validation does not enforce), and optionally escalates failing fields to a stronger model. Applies to BOTH Simple and Advanced extraction. On by default at Fail Action 'warn', which adds no inference cost."
+                description: "Validates the extraction result against the full class JSON Schema (notably 'format' keywords like date/email/uuid that the model's type validation does not enforce), and optionally escalates failing fields to a stronger model. Applies to every Extraction mode; in External extraction 'escalate' acts as 'warn', because no extraction model is called. On by default at Fail Action 'warn', which adds no inference cost."
                 order: 4.2
                 properties:
                   enabled:
@@ -2698,6 +2727,7 @@ Resources:
                     order: 3
                     dependsOn: { field: "fail_action", value: "escalate" }
                     hideWhen: { field: "extraction.validation.enabled", value: false }
+                    showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
                     enum:
                       - ""
                       - "us.amazon.nova-lite-v1:0"
@@ -2803,6 +2833,7 @@ Resources:
                 sectionLabel: Image Processing Settings
                 description: Configure image resolution and processing options for image attachments in extraction
                 order: 8
+                showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
                 properties:
                   target_width:
                     type: number
@@ -2944,12 +2975,14 @@ Resources:
                   - "global.xai.grok-4.6"
                   - "global.openai.gpt-6-astra"
                 order: 5
+                showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
               model_lambda_hook_arn:
                 type: string
                 description: "Lambda function ARN for custom inference (used when model is 'LambdaHook'). Function name must start with GENAIIDP-."
                 default: ""
                 order: 6
                 dependsOn: { field: "model", value: "LambdaHook" }
+                showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
               model_params:
                 type: object
                 title: Model parameters
@@ -2962,6 +2995,7 @@ Resources:
                 defaultExpanded: false
                 description: "Advanced inference tuning (sampling + reasoning effort). Defaults are sensible; most users never change these."
                 order: 7
+                showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
                 properties:
                   reasoning_effort:
                     type: string
@@ -2993,6 +3027,7 @@ Resources:
                 type: string
                 description: "System prompt. Can be overridden per document class via the 'x-aws-idp-extraction-system-prompt' schema extension in the Document Schema editor."
                 order: 12
+                showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
               task_prompt:
                 type: string
                 title: Task prompt (extraction)
@@ -3000,6 +3035,7 @@ Resources:
                 description: "Extraction-only task prompt - used when confidence runs separately or is disabled. Placeholders: {DOCUMENT_CLASS}, {ATTRIBUTE_NAMES_AND_DESCRIPTIONS}, {FEW_SHOT_EXAMPLES} (the class's x-aws-idp-examples x-aws-idp-attributes-prompt text + images; renders empty when the class defines none), {DOCUMENT_TEXT}, {DOCUMENT_IMAGE}. Use <<CACHEPOINT>> for Bedrock prompt caching. Overridable per class via 'x-aws-idp-extraction-task-prompt'."
                 order: 13
                 hideWhen: { field: "extraction.confidence.mode", value: "integrated" }
+                showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
               task_prompt_extraction_with_confidence:
                 type: string
                 title: Task prompt (extraction + confidence - advanced/agentic)
@@ -3008,6 +3044,7 @@ Resources:
                 order: 14
                 dependsOn: { field: "extraction.confidence.mode", value: "integrated" }
                 hideWhen: { field: "extraction.mode", value: "simple" }
+                showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
               task_prompt_extraction_with_confidence_topk:
                 type: string
                 title: Task prompt (1-Stage TopK extraction + confidence - simple)
@@ -3016,12 +3053,14 @@ Resources:
                 order: 15
                 dependsOn: { field: "extraction.confidence.mode", value: "integrated" }
                 hideWhen: { field: "extraction.mode", value: "advanced" }
+                showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
               custom_prompt_lambda_arn:
                 type: string
                 title: Custom Prompt Lambda ARN
                 format: single-line
                 description: "(Optional) ARN of a Lambda function to generate custom extraction prompts. Function name must start with 'GENAIIDP-'. If not provided, default prompts will be used. The Lambda function receives the complete config, prompt placeholders, default task prompt content, and serialized document, and returns custom system_prompt and task_prompt_content. Example: arn:partition:lambda:us-east-1:123456789012:function:GENAIIDP-my-extractor"
                 order: 100
+                showWhen: [{ field: "extraction.mode", notValues: ["external"] }]
               geometry:
                 type: object
                 order: 4
@@ -6662,6 +6701,12 @@ Resources:
               Condition:
                 StringLike:
                   "lambda:FunctionName": "GENAIIDP-*"
+            # extraction.mode "external": the customer's own agent on AgentCore Runtime,
+            # recognised by its name. A runtime's endpoints extend its ARN, so the
+            # pattern covers them too.
+            - Effect: Allow
+              Action: bedrock-agentcore:InvokeAgentRuntime
+              Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/GENAIIDP_*"
             # API resolvers take their caller from the invocation event, so only the
             # REST dispatcher may invoke them; a pattern grant above must not reach
             # one whatever the stack is named (scripts/tests/test_resolver_invoke_grants.py).

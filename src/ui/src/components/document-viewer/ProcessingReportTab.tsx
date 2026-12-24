@@ -203,6 +203,8 @@ const messages = defineMessages<{
   agenticTimed: { readonly seconds: string };
   standard: NoMessageValues;
   standardTimed: { readonly seconds: string };
+  external: NoMessageValues;
+  externalTimed: { readonly seconds: string };
   allClear: NoMessageValues;
   completedToReview: { readonly count: number };
   failed: NoMessageValues;
@@ -215,9 +217,11 @@ const messages = defineMessages<{
   notEnabled: NoMessageValues;
   model: NoMessageValues;
   modelPerClass: { readonly model: string };
+  agent: NoMessageValues;
   method: NoMessageValues;
   methodAgentic: NoMessageValues;
   methodStandard: NoMessageValues;
+  methodExternal: NoMessageValues;
   methodAgenticWithParser: NoMessageValues;
   lists: { readonly lists: string };
 }>({
@@ -266,6 +270,18 @@ const messages = defineMessages<{
     defaultMessage: 'Standard extraction · {seconds}s',
     description:
       "Line under the Extraction Outcome heading of the edit page's Processing Report when the section was extracted by the standard, non-agentic method. {seconds} is how long the extraction took, in seconds with one decimal, such as 12.3; s is the symbol for seconds.",
+  },
+  external: {
+    id: 'documents.processingReport.outcome.external',
+    defaultMessage: 'External agent extraction',
+    description:
+      "Line under the Extraction Outcome heading of the edit page's Processing Report when an AI agent that the customer hosts extracted the section, without an extraction time.",
+  },
+  externalTimed: {
+    id: 'documents.processingReport.outcome.externalTimed',
+    defaultMessage: 'External agent extraction · {seconds}s',
+    description:
+      "Line under the Extraction Outcome heading of the edit page's Processing Report when an AI agent that the customer hosts extracted the section. {seconds} is how long the extraction took, in seconds with one decimal, such as 12.3; s is the symbol for seconds.",
   },
   allClear: {
     id: 'documents.processingReport.outcome.allClear',
@@ -339,6 +355,12 @@ const messages = defineMessages<{
     description:
       "Value of the Model cell in the edit page's Processing Report when the class's own model override chose the model, not the global extraction model. {model} is the model id, or N/A when the report names none.",
   },
+  agent: {
+    id: 'documents.processingReport.outcome.agent',
+    defaultMessage: 'Agent',
+    description:
+      "Label of the cell of the Extraction Outcome panel, in the edit page's Processing Report, that names the external AI agent the section was extracted with. It replaces the Model label.",
+  },
   method: {
     id: 'documents.processingReport.outcome.method',
     defaultMessage: 'Method',
@@ -354,6 +376,11 @@ const messages = defineMessages<{
     id: 'documents.processingReport.outcome.methodStandard',
     defaultMessage: 'Standard',
     description: "Value of the Method cell in the edit page's Processing Report: the standard, non-agentic extraction method.",
+  },
+  methodExternal: {
+    id: 'documents.processingReport.outcome.methodExternal',
+    defaultMessage: 'External agent',
+    description: "Value of the Method cell in the edit page's Processing Report: an AI agent that the customer hosts did the extraction.",
   },
   methodAgenticWithParser: {
     id: 'documents.processingReport.outcome.methodAgenticWithParser',
@@ -1180,7 +1207,14 @@ const ProcessingReportTab: React.FC<ProcessingReportTabProps> = ({ metadata, pro
   const pct = (n: number | undefined): string =>
     n === undefined || n === null || Number.isNaN(n) ? notAvailable : intl.formatNumber(Math.round(n * 100) / 100, { style: 'percent' });
 
-  const isAgentic = (metadata.extraction_method || '').toLowerCase() === 'agentic';
+  const extractionMethod = (metadata.extraction_method || '').toLowerCase();
+  const isAgentic = extractionMethod === 'agentic';
+  const isExternal = extractionMethod === 'external';
+  const [methodMessage, methodTimedMessage] = isAgentic
+    ? [messages.agentic, messages.agenticTimed]
+    : isExternal
+      ? [messages.external, messages.externalTimed]
+      : [messages.standard, messages.standardTimed];
   const succeeded = metadata.parsing_succeeded !== false;
   const validation = metadata.validation;
   const populationCheck = metadata.population_check;
@@ -1311,10 +1345,10 @@ const ProcessingReportTab: React.FC<ProcessingReportTabProps> = ({ metadata, pro
             variant="h2"
             description={
               metadata.extraction_time_seconds
-                ? intl.formatMessage(isAgentic ? messages.agenticTimed : messages.standardTimed, {
+                ? intl.formatMessage(methodTimedMessage, {
                     seconds: formatFixed(metadata.extraction_time_seconds, 1),
                   })
-                : intl.formatMessage(isAgentic ? messages.agentic : messages.standard)
+                : intl.formatMessage(methodMessage)
             }
           >
             <FormattedMessage {...messages.outcomeTitle} />
@@ -1373,7 +1407,7 @@ const ProcessingReportTab: React.FC<ProcessingReportTabProps> = ({ metadata, pro
             </div>
             <div>
               <Box variant="awsui-key-label">
-                <FormattedMessage {...messages.model} />
+                <FormattedMessage {...(isExternal ? messages.agent : messages.model)} />
               </Box>
               <Box>
                 {metadata.extraction_model_overridden ? (
@@ -1388,7 +1422,9 @@ const ProcessingReportTab: React.FC<ProcessingReportTabProps> = ({ metadata, pro
                 <FormattedMessage {...messages.method} />
               </Box>
               <Box>
-                {!isAgentic ? (
+                {isExternal ? (
+                  <FormattedMessage {...messages.methodExternal} />
+                ) : !isAgentic ? (
                   <FormattedMessage {...messages.methodStandard} />
                 ) : tableToolUsed ? (
                   <FormattedMessage {...messages.methodAgenticWithParser} />

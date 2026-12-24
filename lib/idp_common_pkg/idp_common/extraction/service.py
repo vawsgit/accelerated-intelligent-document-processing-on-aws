@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from botocore.exceptions import ClientError
@@ -51,6 +52,13 @@ from idp_common.empty_schema import (
     EMPTY_SCHEMA_REASON_KEY,
     EMPTY_SCHEMA_UNCLASSIFIED,
 )
+from idp_common.extraction.external import (
+    ExternalExtractionError,
+    ExternalExtractionTimeout,
+    ExternalResult,
+    build_request,
+    invoke_external_extraction,
+)
 from idp_common.extraction.page_type_resolver import (
     PageTypePresence,
     resolve_page_types,
@@ -77,6 +85,7 @@ from idp_common.extraction.validation import (
     shard_validation_schema,
     validate_extraction,
 )
+from idp_common.lambda_deadline import DEADLINE_RESERVE_SECONDS
 from idp_common.models import Document, Section
 from idp_common.utils.bedrock_utils import is_output_token_truncation
 from idp_common.utils.few_shot_example_builder import (
@@ -104,6 +113,10 @@ from pydantic import BaseModel
 from idp_common.utils import extract_json_from_text, repair_truncated_json
 
 logger = logging.getLogger(__name__)
+
+#: How long an external agent has when no Lambda invocation bounds the call: the longest
+#: a synchronous AgentCore Runtime request can take.
+_EXTERNAL_LIMIT_OUTSIDE_LAMBDA_SECONDS = 15 * 60
 
 
 class ExtractionInputTooLarge(Exception):
@@ -360,6 +373,9 @@ class ExtractionService:
         # per-class override resolution), recorded in metadata for audit. Reset
         # per section.
         self._pending_extraction_model: str | None = None
+        # The external agent that extracted the section, for the metadata. Reset per
+        # section. None in the other modes.
+        self._external_agent: dict[str, Any] | None = None
         # Grounded per-field assessment staged by _attach_explainability for the
         # current section, emitted as explainability_info by _save_results.
         # Reset per section. None when in-shard assessment did not run.
@@ -1536,6 +1552,7 @@ class ExtractionService:
         self._integrated_downgrade_checked = False
         self._integrated_downgrade_label = "list fields"
         self._class_prompt_confidence_fallback = None
+        self._external_agent = None
         self._last_simple_input_estimate: dict[str, Any] | None = None
 
     def _validate_and_find_section(
@@ -4415,7 +4432,14 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
         from idp_common.models import ProcessingIssue
 
         issues: list[Any] = []
-        is_agentic = self.config.extraction.agentic.enabled
+        method = self._extraction_method()
+        is_agentic = method == "agentic"
+        model = self._pending_extraction_model or self.config.extraction.model
+        extractor = (
+            f"external agent {model}"
+            if method == "external"
+            else f"{method} extraction with model {model}"
+        )
         properties = (self._class_schema or {}).get(SCHEMA_PROPERTIES, {}) or {}
 
         # 1) Empty OR ABSENT schema-defined array fields.
@@ -4506,7 +4530,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             rec = (
                 " This document has large/tabular fields; Advanced (agentic) "
                 "extraction with table parsing is recommended for it."
-                if not is_agentic
+                if method == "traditional"
                 else ""
             )
             issues.append(
@@ -4521,12 +4545,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                         f"perfectly while a whole list is missing, so no other "
                         f"signal will flag this.{rec}"
                     ),
-                    root_cause=(
-                        f"{'agentic' if is_agentic else 'traditional'} extraction "
-                        f"with model "
-                        f"{self._pending_extraction_model or self.config.extraction.model}; "
-                        f"empty array field(s): {fields_str}"
-                    ),
+                    root_cause=f"{extractor}; empty array field(s): {fields_str}",
                     section_id=section_id,
                     details={"empty_list_fields": empty_lists, "agentic": is_agentic},
                 )
@@ -4569,7 +4588,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             rec = (
                 " This document has large/tabular fields; Advanced (agentic) "
                 "extraction with table parsing is recommended for it."
-                if not is_agentic
+                if method == "traditional"
                 else ""
             )
             issues.append(
@@ -4593,9 +4612,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                         f"enabled.{rec}"
                     ),
                     root_cause=(
-                        f"{'agentic' if is_agentic else 'traditional'} extraction "
-                        f"with model "
-                        f"{self._pending_extraction_model or self.config.extraction.model}; "
+                        f"{extractor}; "
                         f"array field(s) returned as a non-list: {fields_str}"
                     ),
                     section_id=section_id,
@@ -4724,9 +4741,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                         f"or confidence signal flags this.{rec}"
                     ),
                     root_cause=(
-                        f"{'agentic' if is_agentic else 'traditional'} extraction "
-                        f"with model "
-                        f"{self._pending_extraction_model or self.config.extraction.model}; "
+                        f"{extractor}; "
                         f"response truncated before completion"
                         + (
                             f"; repaired by {metadata.get('repair_method')}"
@@ -4932,9 +4947,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                                     + truncated_clause
                                 ),
                                 root_cause=(
-                                    f"{'agentic' if is_agentic else 'traditional'} "
-                                    f"extraction with model "
-                                    f"{self._pending_extraction_model or self.config.extraction.model}; "
+                                    f"{extractor}; "
                                     f"{ocr_rows} matching OCR table row(s) for "
                                     f"{n_props}-column {fields_str} — below the "
                                     f"{self._OCR_ROW_ESTIMATE_MIN}-row floor, so the "
@@ -4994,8 +5007,10 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                         " Simple extraction returns one response per section and "
                         "stops early on long lists; for documents this size use "
                         "Advanced (agentic) extraction, which shards."
-                        if not is_agentic
+                        if method == "traditional"
                         else " Check that the table-parsing tool was used."
+                        if is_agentic
+                        else ""
                     )
                     issues.append(
                         ProcessingIssue(
@@ -5022,9 +5037,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                                 "rather than a certain loss." + partial_rec
                             ),
                             root_cause=(
-                                f"{'agentic' if is_agentic else 'traditional'} "
-                                f"extraction with model "
-                                f"{self._pending_extraction_model or self.config.extraction.model}; "
+                                f"{extractor}; "
                                 f"{extracted} extracted rows vs {body_bar} "
                                 f"matching OCR table data rows for {fields_str}"
                             ),
@@ -5079,21 +5092,25 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                     " Simple extraction returns one response per section and "
                     "stops early on long lists; for documents this size use "
                     "Advanced (agentic) extraction, which shards."
-                    if not is_agentic
+                    if method == "traditional"
                     else " Check that the table-parsing tool was used."
+                    if is_agentic
+                    else ""
                 )
                 minitems_rec = (
                     " Setting minItems on the list field adds a second signal for "
                     "the same shortfall; in Simple extraction it makes the loss "
                     "visible without changing the outcome, and "
                     "extraction.row_shortfall_action is what decides that."
-                    if not is_agentic
+                    if method == "traditional"
                     else " Note that minItems is NOT advisory on this path: it is "
                     "enforced at the agent's tool boundary, so a floor this "
                     "section cannot reach spends the agent's correction rounds and "
                     "then fails the extraction with no rows kept. Prefer "
                     "extraction.row_shortfall_action, which saves the rows and "
                     "this diagnosis first."
+                    if is_agentic
+                    else ""
                 )
                 rec = mode_rec + minitems_rec
                 # What the shortfall COSTS follows extraction.row_shortfall_action,
@@ -5135,9 +5152,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                             f"{outcome}{rec}"
                         ),
                         root_cause=(
-                            f"{'agentic' if is_agentic else 'traditional'} extraction "
-                            f"with model "
-                            f"{self._pending_extraction_model or self.config.extraction.model}; "
+                            f"{extractor}; "
                             f"{extracted} extracted rows vs ~{expected} matching OCR "
                             f"table rows{cap_note} for {fields_str}"
                         ),
@@ -5167,7 +5182,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             fields_str = ", ".join(off_schema)
             rec = (
                 " Advanced (agentic) extraction enforces this automatically."
-                if not is_agentic
+                if method == "traditional"
                 else ""
             )
             issues.append(
@@ -5181,12 +5196,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                         f"{fields_str}. This usually indicates a prompt/schema "
                         f"mismatch or cross-class hallucination.{rec}"
                     ),
-                    root_cause=(
-                        f"{'agentic' if is_agentic else 'traditional'} extraction "
-                        f"with model "
-                        f"{self._pending_extraction_model or self.config.extraction.model}; "
-                        f"off-schema field(s): {fields_str}"
-                    ),
+                    root_cause=f"{extractor}; off-schema field(s): {fields_str}",
                     section_id=section_id,
                     details={"off_schema_fields": off_schema, "agentic": is_agentic},
                 )
@@ -5359,7 +5369,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             rec = (
                 " Advanced (agentic) extraction shards large lists and is "
                 "recommended for documents this size."
-                if not is_agentic
+                if method == "traditional"
                 else ""
             )
             issues.append(
@@ -5373,12 +5383,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                         f"likely truncated — the returned rows are usable but "
                         f"incomplete.{rec}"
                     ),
-                    root_cause=(
-                        f"{'agentic' if is_agentic else 'traditional'} extraction "
-                        f"with model "
-                        f"{self._pending_extraction_model or self.config.extraction.model}; "
-                        f"minItems violated on: {detail}"
-                    ),
+                    root_cause=f"{extractor}; minItems violated on: {detail}",
                     section_id=section_id,
                     details={"short_lists": short_lists, "agentic": is_agentic},
                 )
@@ -5451,9 +5456,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
                         f"extraction, affecting: {named}.{consequence}"
                     ),
                     root_cause=(
-                        f"{'agentic' if is_agentic else 'traditional'} extraction "
-                        f"with model "
-                        f"{self._pending_extraction_model or self.config.extraction.model}; "
+                        f"{extractor}; "
                         f"full-schema validation failed (fail_action={fail_action})"
                     ),
                     section_id=section_id,
@@ -5530,6 +5533,9 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             else:
                 extract_detail = "agentic · single agent"
                 fanout = 0
+        elif extraction_method == "external":
+            extract_detail = f"external agent {metadata.get('extraction_model')}"
+            fanout = 0
         else:
             extract_detail = "single LLM pass"
             fanout = 0
@@ -6248,7 +6254,9 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
           nothing in the status path reads ``parsing_succeeded``.
         - ``escalate`` — one scoped re-extraction of ONLY the failing top-level
           fields with the stronger ``escalation_model``, merged back over the
-          fields that already validated. This is the opt-in that costs money.
+          fields that already validated. This is the opt-in that costs money. An
+          external agent's result is only recorded, as with ``warn``: that mode
+          makes no model call of its own.
 
         Deliberately NOT a same-model retry loop before escalating: re-asking the
         model that just produced invalid output, with the same prompt, mostly buys
@@ -6280,7 +6288,8 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
 
         escalation_kept = False
         escalation_decision: str | None = None
-        if not report.valid and vcfg.fail_action == "escalate":
+        external = self._extraction_method() == "external"
+        if not report.valid and vcfg.fail_action == "escalate" and not external:
             escalation_model = self._resolve_escalation_model() or model_id
             escalated = True
             (
@@ -6312,7 +6321,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             "escalated": escalated,
             "initial_error_count": initial_error_count,
             "initial_failed_fields": initial_failed_fields,
-            "mode": "simple",
+            "mode": "external" if external else "simple",
         }
         if escalated:
             validation_metadata["escalation_model"] = escalation_model
@@ -8427,6 +8436,12 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
         except Exception as e:  # noqa: BLE001 - reporting only
             logger.debug("Could not summarize prompt-cache usage: %s", e)
 
+    def _extraction_method(self) -> str:
+        """What extracts a section: ``agentic``, ``traditional`` or ``external``."""
+        if self.config.extraction.mode == "external":
+            return "external"
+        return "agentic" if self.config.extraction.agentic.enabled else "traditional"
+
     def _save_results(
         self,
         document: Document,
@@ -8448,9 +8463,7 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             t0: Start time
         """
         # Determine extraction method
-        extraction_method = (
-            "agentic" if self.config.extraction.agentic.enabled else "traditional"
-        )
+        extraction_method = self._extraction_method()
 
         # Check if table parsing tool was used (extract from metering before building metadata)
         tool_used = False
@@ -8570,8 +8583,11 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
         if self._pending_extraction_model is not None:
             metadata["extraction_model"] = self._pending_extraction_model
             metadata["extraction_model_overridden"] = (
-                self._class_schema.get(X_AWS_IDP_EXTRACTION_MODEL) is not None
+                extraction_method != "external"
+                and self._class_schema.get(X_AWS_IDP_EXTRACTION_MODEL) is not None
             )
+        if self._external_agent is not None:
+            metadata["external_agent"] = self._external_agent
 
         # Add pre-flight analysis results (if agentic)
         if extraction_method == "agentic":
@@ -8861,7 +8877,8 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
         # Prompt-cache efficiency for THIS section (#780 item 2). Captured here,
         # before result.metering is folded into the document total below, because
         # the metering key carries phase and model but not class.
-        self._record_prompt_cache_metadata(metadata, result.metering or {})
+        if extraction_method != "external":
+            self._record_prompt_cache_metadata(metadata, result.metering or {})
 
         # Generate user-friendly processing report
         processing_report = self._generate_processing_report(metadata)
@@ -9026,6 +9043,11 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
         try:
             t0 = time.time()
 
+            if self._extraction_method() == "external":
+                return self._process_section_externally(
+                    document, section, section_info, section_id, t0
+                )
+
             prepared = self._prepare_section_context(document, section, section_info)
             if prepared is None:
                 # Empty schema — already handled (stub written).
@@ -9049,6 +9071,16 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             # reclassify a row-shortfall message as an input overflow or an image
             # rejection on some future wording change, and so the Step Functions
             # cause stays the sentence a reader can act on.
+            raise
+        except (ExternalExtractionError, ExternalExtractionTimeout) as e:
+            # Ahead of the Bedrock-error matchers below: they read message text, and
+            # an agent's own "input is too long" is not about the accelerator's model.
+            document.metering = utils.merge_metering_data(
+                document.metering, utils.failure_metering(e)
+            )
+            error_msg = f"Error processing section {section_id}: {e}"
+            logger.error(error_msg)
+            document.errors.append(error_msg)
             raise
         except Exception as e:
             # Usage of the model calls the section made before it failed, carried on
@@ -9121,20 +9153,13 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
 
         return document
 
-    def _prepare_section_context(
-        self,
-        document: Document,
-        section: Section,
-        section_info: SectionInfo,
-    ) -> tuple[list[dict[str, Any]], str] | None:
-        """Load page text/images, resolve page types, init context, build prompt.
+    def _prepare_section_text(
+        self, document: Document, section: Section, section_info: SectionInfo
+    ) -> tuple[str, dict[str, str]]:
+        """Load the page texts and resolve the page types of a section.
 
-        Populates the per-section instance state (``self._page_texts``,
-        ``self._document_text``, ``self._page_images``, ``self._class_schema`` …)
-        and returns ``(content, system_prompt)``. Returns ``None`` when the class
-        schema is empty (caller writes the skip stub). Extracted from
-        ``process_document_section`` so the SFN shard/merge entry points can reuse
-        the identical preparation without duplicating it (single source of truth).
+        Sets ``self._document``, ``self._page_texts`` and the page types on
+        ``section_info``. Returns the section's text and the text of each page.
         """
         # Stash the document so per-shard grounding (in _build_assess_runner) can
         # load each shard's OCR pageData without threading `document` through
@@ -9169,6 +9194,153 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
         self._page_texts = [
             page_id_to_text.get(pid, "") for pid in section_info.sorted_page_ids
         ]
+        return document_text, page_id_to_text
+
+    def _process_section_externally(
+        self,
+        document: Document,
+        section: Section,
+        section_info: SectionInfo,
+        section_id: str,
+        t0: float,
+    ) -> Document:
+        """Extract a section with the external agent and save its answer."""
+        region = os.environ.get("AWS_REGION", "")
+        if region.startswith("us-gov-"):
+            raise ValueError(
+                f"extraction.mode 'external' is not supported in {region}. Set "
+                "extraction.mode to 'simple' or 'advanced'."
+            )
+
+        document_text, _ = self._prepare_section_text(document, section, section_info)
+        class_schema, attribute_descriptions = self._initialize_extraction_context(
+            section_info.class_label,
+            document_text,
+            [],
+            section_info.sorted_page_ids,
+            document,
+        )
+        if (
+            not class_schema.get(SCHEMA_PROPERTIES)
+            or not attribute_descriptions.strip()
+        ):
+            return self._handle_empty_schema(
+                document, section, section_info, section_id, t0
+            )
+
+        started = time.time()
+        answer = self._call_external_agent(document, section)
+        try:
+            self._save_results(
+                document,
+                section,
+                self._external_extraction_result(
+                    answer, section_info, time.time() - started
+                ),
+                section_info,
+                section_id,
+                t0,
+            )
+        except ExtractionOutputIncomplete:
+            # Raised after the result and its usage were saved.
+            raise
+        except Exception as e:
+            utils.attach_failure_metering(e, answer.metering)
+            raise
+        return document
+
+    def _call_external_agent(
+        self, document: Document, section: Section
+    ) -> ExternalResult:
+        """Send one section to the configured agent, and publish what the call used."""
+        cfg = self.config.extraction.external
+        started = time.time()
+        # Leaves the time to save the answer before the invocation ends.
+        deadline = (
+            self._assessment_deadline_epoch - DEADLINE_RESERVE_SECONDS
+            if self._assessment_deadline_epoch is not None
+            else started + _EXTERNAL_LIMIT_OUTSIDE_LAMBDA_SECONDS
+        )
+        request = build_request(
+            document,
+            section,
+            self._class_schema,
+            "sync",
+            datetime.fromtimestamp(deadline, timezone.utc),
+        )
+        metering: dict[str, dict[str, int]] = {}
+        try:
+            answer = invoke_external_extraction(
+                cfg.runtime_arn, cfg.qualifier, request, read_timeout=deadline - started
+            )
+            metering = answer.metering
+        except Exception as e:
+            metering = utils.failure_metering(e)
+            raise
+        finally:
+            metrics.put_metric(
+                "ExternalAgentLatency", (time.time() - started) * 1000, "Milliseconds"
+            )
+            for units in metering.values():
+                for unit, tokens in units.items():
+                    # inputTokens -> InputTokens: the names the Bedrock client uses,
+                    # so the dashboard's token charts include the agent.
+                    metrics.put_metric(f"{unit[0].upper()}{unit[1:]}", tokens)
+
+        # arn:...:runtime/<name>-<10 characters>
+        runtime = cfg.runtime_arn.rsplit("/", 1)[-1].rsplit("-", 1)[0]
+        self._pending_extraction_model = f"{runtime}/{cfg.qualifier}"
+        self._external_agent = {
+            "runtime_arn": cfg.runtime_arn,
+            "qualifier": cfg.qualifier,
+            "replayed": answer.replayed,
+        }
+        return answer
+
+    def _external_extraction_result(
+        self, answer: ExternalResult, section_info: SectionInfo, duration: float
+    ) -> ExtractionResult:
+        """Hold the agent's answer to the checks that a simple-mode answer gets."""
+        fields, _ = self._adapt_to_instances_wrapper(answer.result, None)
+        fields = self._filter_extracted_to_schema(fields)
+        fields, self._pending_coercion_metadata = self._coerce_simple_result(fields)
+        fields, self._pending_validation_metadata, valid = self._validate_simple_result(
+            extracted_fields=fields,
+            content=[],
+            system_prompt="",
+            model_id="",
+            metering={},
+            section_info=section_info,
+            parsing_succeeded=True,
+        )
+        # Records why integrated confidence, if configured, was not applied.
+        self._simple_integrated_list_downgrade()
+        return ExtractionResult(
+            extracted_fields=fields,
+            metering=answer.metering,
+            parsing_succeeded=valid,
+            total_duration=duration,
+            instance_count=1,
+        )
+
+    def _prepare_section_context(
+        self,
+        document: Document,
+        section: Section,
+        section_info: SectionInfo,
+    ) -> tuple[list[dict[str, Any]], str] | None:
+        """Load page text/images, resolve page types, init context, build prompt.
+
+        Populates the per-section instance state (``self._page_texts``,
+        ``self._document_text``, ``self._page_images``, ``self._class_schema`` …)
+        and returns ``(content, system_prompt)``. Returns ``None`` when the class
+        schema is empty (caller writes the skip stub). Extracted from
+        ``process_document_section`` so the SFN shard/merge entry points can reuse
+        the identical preparation without duplicating it (single source of truth).
+        """
+        document_text, page_id_to_text = self._prepare_section_text(
+            document, section, section_info
+        )
         page_images = self._load_document_images(
             document, section_info.sorted_page_ids, page_texts=self._page_texts
         )
@@ -9282,6 +9454,14 @@ Benefits: Faster, more accurate, handles OCR artifacts automatically.
             or cfg.agentic.enabled
         ):
             return None
+        if self._extraction_method() == "external":
+            self._integrated_downgrade_reason = (
+                "Integrated confidence is scored by the model call that extracts the "
+                "section, and an external agent extracted this one. Its confidence is "
+                "scored in a separate pass instead."
+            )
+            self._integrated_downgrade_label = "external agent"
+            return self._integrated_downgrade_reason
         from idp_common.config.schema_constants import (
             SCHEMA_PROPERTIES,
             SCHEMA_TYPE,

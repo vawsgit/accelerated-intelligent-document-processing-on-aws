@@ -5,6 +5,10 @@ SPDX-License-Identifier: MIT-0
 
 ## [Unreleased]
 
+### Added
+
+- **An agent that you host on Amazon Bedrock AgentCore Runtime can do the extraction (`extraction.mode: external`).** The workflow sends the agent one request for each section, checks the answer against the class schema, scores its confidence, prices the tokens it reports and saves the result as for the other modes. The agent must follow a versioned JSON contract, and its runtime must be in the stack's account and Region with a name that starts with `GENAIIDP_`. The accelerator includes no agent, and the mode is off by default and not available in AWS GovCloud (US). ⚠️ **Action:** before you return a stack to an earlier release, switch every profile in this mode to `simple` or `advanced`, because an earlier release cannot load it. See [External Extraction](docs/external-extraction/index.md).
+
 ### Changed
 
 - **The marketplace catalog lists Monitor (Beta) and Auto Optimizer (Beta) at 0.2.0, installable on Terraform deployments.** Both entries now declare `hostValueSources: [exports, ssm]`, so a host installs them reading its values from Parameter Store, and on a Terraform deployment the web UI offers their published Terraform modules ([Feature Platform developer guide](docs/feature-platform-developer-guide.md)).
