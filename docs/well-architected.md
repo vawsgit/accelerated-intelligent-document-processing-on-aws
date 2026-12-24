@@ -125,8 +125,8 @@ ingestion, queue depth, the concurrency counter and workflow outcomes, and one i
 `patterns/unified/template.yaml` covering the per-service processing steps. See
 [Monitoring](./monitoring.md).
 
-Distributed tracing is instrumented, not merely recommended: 27 Lambda functions
-across the two main templates — 10 in `template.yaml` and 17 in
+Distributed tracing is instrumented, not merely recommended: 28 Lambda functions
+across the two main templates — 10 in `template.yaml` and 18 in
 `patterns/unified/template.yaml` — plus both state machines trace, and seven of the eight
 optional `feature-platform/` extension templates set `Tracing: Active` in their `Globals`
 section (`seller-entitlement-service` is the exception). In the two main templates the

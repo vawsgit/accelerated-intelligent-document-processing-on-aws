@@ -2804,6 +2804,29 @@ one place that names the method (`traditional`, `agentic` or `external`).
 
 `plan_section_shards` returns a single pass, because the agent decides whether to split.
 
+### Background runs
+
+`external.long_run_page_threshold` above 0 lets the agent work after the call has ended.
+`plan_section_shards` then returns `external_callback: true` for a section with at least that many
+pages, unless the section is excluded, has a result, or has a class without fields. The workflow
+goes to `ExternalExtractionWaitStep`, a `.waitForTaskToken` state, before `ExtractionStep`:
+
+1. The Extraction handler sees the `taskToken` and calls `start_external_run`. It stores the token
+   with [`utils.task_tokens`](../utils/README.md#task-tokens-of-waiting-steps-task_tokens), sends an
+   `async` request, and returns when the agent has accepted it. Every other outcome raises, because
+   a normal return would leave the state waiting.
+2. The agent writes its response to `response_key(document, section)` in the output bucket:
+   `<document key>/sections/<section id>/external/<request id>.response.json`. The key does not end
+   in `/result.json`, by which other features find the results of sections, and the request ID in it
+   keeps a response of an earlier run apart.
+3. `external_completion_handler.py` gets the object's event and returns the token.
+4. `ExtractionStep` runs with `ShardPlan.external_callback` in its event, so the handler passes
+   `background_wait_seconds` to `process_document_section`. That reads the stored response in place
+   of the call. Everything after it is the code of a `sync` answer.
+
+`ExtractionStep` also runs when the wait reaches its limit, because the event can be lost while the
+response is there. With no object it raises `ExternalExtractionError` with the code `no_response`.
+
 ### The contract is two JSON Schema files
 
 [`request.schema.json`](external/schemas/v1/request.schema.json) and
@@ -2835,6 +2858,7 @@ workflow owns the retries, and matches on the exception's name.
 | Access denied, runtime not found, refused request, error inside the agent's runtime | `ExternalExtractionError` with the AWS error code in `code` |
 | A `failed` response | `ExternalExtractionError` with the agent's own `code` |
 | A response that breaks the contract, answers another request, or has a status that does not fit the mode | `ExternalExtractionError` with `code` set to `invalid_response` |
+| A background run that wrote no response within the limit | `ExternalExtractionError` with `code` set to `no_response`. The wait itself is not retried either, because that could pay for a second run |
 
 Both `External…` errors set `retry_later = False`, so the text of the message, which can be
 the agent's own, can never make a failure count as transient. `ExtractionService` raises them
@@ -2856,7 +2880,9 @@ only when `is_transient_error` says that no transient retry follows. An agent th
 answer to a retry reports the same usage again, so recording it before the retry would count one
 run twice.
 
-`ExtractionService` also publishes `ExternalAgentLatency` and the token metrics for each call.
+`ExtractionService` also publishes `ExternalAgentLatency` and the token metrics for each run. For a
+background run the latency is the time from the stored token to the response object, in whole
+seconds.
 A metric that CloudWatch refuses is logged and does not fail the section.
 
 ## Future Enhancements

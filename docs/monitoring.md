@@ -1499,6 +1499,23 @@ timeout is deliberately **not** retried — re-invoking would start a second BDA
 job, paying twice and risking double-processing, for a callback that may still be
 in flight.
 
+### `ExternalExtractionCallbackTimeoutSeconds` — the wait for an external agent
+
+In external mode, `ExternalExtractionWaitStep` waits in the same way for an agent that
+[extracts a large section in the background](./external-extraction/extract-large-sections.md).
+The return path is response object in the output bucket → EventBridge
+(`ExternalResultWrittenRule`) → `ExternalExtractionCompletionFunction` →
+`SendTaskSuccess`. The parameter bounds the wait (default **7200**, i.e. 2 hours), and
+must also stay smaller than `WorkflowExecutionTimeoutSeconds`.
+
+When the bound is reached, `ExtractionStep` looks for the response once. If the event was
+lost but the response is there, the section is saved as usual. Otherwise the section fails
+with `no_response`, the execution emits `ExecutionsFailed`, and `WorkflowErrorsAlarm`
+fires.
+
+A document that waits keeps its workflow-concurrency slot, and counts as slow for
+`SlowExecutionsAlarm` once it ends.
+
 **What the failed step says.** When the bound trips, `InvokeDataAutomationStep`
 catches `States.Timeout` and runs `DescribeDataAutomationTimeoutStep`, which asks
 the job's service for its status and fails with `BlueprintJobTimedOut` naming the
