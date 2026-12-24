@@ -1779,6 +1779,15 @@ class ExternalExtractionConfig(BaseModel):
         default="1",
         description="Version of the request and response contract. Only 1 exists.",
     )
+    long_run_page_threshold: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Sections with at least this many pages are extracted in the background: "
+            "the agent writes its response to Amazon S3, and the workflow waits for "
+            "it. 0 means never, so every section must be answered in about 14 minutes."
+        ),
+    )
 
     @field_validator("runtime_arn", "qualifier", "contract_version", mode="before")
     @classmethod

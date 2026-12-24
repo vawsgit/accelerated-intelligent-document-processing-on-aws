@@ -62,6 +62,7 @@ EXPECTED_COMPONENT: Dict[str, str] = {
     "ApplyReviewChangesFunction": "apply-review-changes",
     "PipelineHooksDispatcherFunction": "pipeline-hooks",
     "ShardRuntimeFunction": "shard-runtime",
+    "ExternalExtractionCompletionFunction": "extraction",
     # Blueprint mode
     "InvokeBDAFunction": "bda",
     "BDAProcessResultsFunction": "bda",

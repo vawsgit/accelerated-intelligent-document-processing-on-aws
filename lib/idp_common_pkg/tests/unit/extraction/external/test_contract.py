@@ -22,7 +22,9 @@ import idp_common
 from idp_common.extraction.external import (
     ExternalExtractionError,
     build_request,
+    parse_answer,
     parse_response,
+    response_key,
     usage_to_metering,
 )
 from idp_common.models import Document, Page, Section
@@ -316,3 +318,28 @@ def test_the_wheel_ships_both_schema_files(tmp_path):
         for name in ("request", "response"):
             schema = json.loads(archive.read(f"{SCHEMA_DIR}/{name}.schema.json"))
             Draft202012Validator.check_schema(schema)
+
+
+class TestABackgroundResponse:
+    def test_its_key_names_the_section_and_the_request(self):
+        document, section = _document(input_key="doc.pdf")
+        request = build_request(
+            document, section, {}, "async", DEADLINE, result_uri=RESULT_URI
+        )
+        assert response_key(document, section) == (
+            f"doc.pdf/sections/1/external/{request['request_id']}.response.json"
+        )
+
+    def test_another_run_of_the_document_has_another_key(self):
+        document, section = _document()
+        first = response_key(document, section)
+        document.workflow_execution_arn = EXECUTION_ARN + "-again"
+        assert response_key(document, section) != first
+
+    def test_the_answer_must_be_to_the_request_with_the_expected_status(self):
+        body = json.dumps(_response()).encode()
+        assert parse_answer(body, REQUEST_ID, "succeeded").request_id == REQUEST_ID
+        with pytest.raises(ExternalExtractionError, match="another request"):
+            parse_answer(body, "b" * 64, "succeeded")
+        with pytest.raises(ExternalExtractionError, match="not 'accepted'"):
+            parse_answer(body, REQUEST_ID, "accepted")

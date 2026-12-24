@@ -1,7 +1,7 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
 
-"""External extraction in the unified template: the form and the IAM grant."""
+"""External extraction in the unified template: the form, the IAM grants, the event."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 import yaml
+
+from idp_common.extraction.external.contract import RESPONSE_SUFFIX
 
 pytestmark = pytest.mark.unit
 
@@ -127,3 +129,32 @@ def test_only_the_extraction_step_may_call_an_agent_and_only_by_the_prefix():
             "${AWS::AccountId}:runtime/GENAIIDP_*"
         )
     }
+
+
+def test_the_function_that_ends_a_wait_can_do_nothing_else():
+    """Anyone who can write to the output bucket can start it."""
+    function = _resources(UNIFIED)["ExternalExtractionCompletionFunction"]
+    allowed = {
+        str(statement["Action"]): statement
+        for statement in _statements(function["Properties"]["Policies"])
+        if statement["Effect"] == "Allow"
+    }
+    assert set(allowed) == {
+        "dynamodb:GetItem",
+        "states:SendTaskSuccess",
+        "kms:Decrypt",
+    }
+    assert allowed["dynamodb:GetItem"]["Condition"] == {
+        "ForAllValues:StringLike": {"dynamodb:LeadingKeys": "tasktoken#*"}
+    }
+    resource = allowed["states:SendTaskSuccess"]["Resource"]
+    assert resource == "DocumentProcessingStateMachine.Arn"
+
+
+def test_the_event_rule_matches_the_key_the_agent_is_given():
+    rule = _resources(UNIFIED)["ExternalResultWrittenRule"]["Properties"]
+    detail = rule["EventPattern"]["detail"]
+    assert detail["object"]["key"] == [{"suffix": RESPONSE_SUFFIX}]
+    assert detail["bucket"]["name"] == ["OutputBucket"]
+    (target,) = rule["Targets"]
+    assert target["Arn"] == "ExternalExtractionCompletionFunction.Arn"

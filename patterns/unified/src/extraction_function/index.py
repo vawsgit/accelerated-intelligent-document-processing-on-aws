@@ -172,6 +172,11 @@ def _count_extraction_items(extraction_data: dict) -> int:
     return count
 
 
+def _callback_timeout_seconds() -> int:
+    """How long ``ExternalExtractionWaitStep`` waits for an external agent."""
+    return int(os.environ["EXTERNAL_EXTRACTION_CALLBACK_TIMEOUT_SECONDS"])
+
+
 @xray_recorder.capture("extraction_function")  # pyright: ignore[reportCallIssue] - aws-xray-sdk types capture() as the wrapped function, not the decorator factory
 def handler(event, context):
     """Extract one section. See ``_handle``.
@@ -200,6 +205,9 @@ def _handle(event, context):
     Process a single section of a document for information extraction
     """
     start_time = time.time()  # Capture start time for Lambda metering
+    # Only ExternalExtractionWaitStep sends one. Taken out before the event is logged,
+    # because its holder can end that step.
+    task_token = event.pop("taskToken", None)
     logger.info(f"Event: {json.dumps(event)}")
 
     # For Map state, we get just one section from the document
@@ -274,6 +282,10 @@ def _handle(event, context):
 
     # Intelligent Extraction detection: Skip if section already has extraction data
     if section.extraction_result_uri and section.extraction_result_uri.strip():
+        if task_token:
+            # The plan step sends no such section here. Skipping it would leave the
+            # workflow waiting for a response nobody was asked for.
+            raise ValueError(f"Section {section_id} has a result already")
         logger.info(
             f"Skipping extraction for section {section_id} - already has extraction data: {section.extraction_result_uri}"
         )
@@ -466,12 +478,25 @@ def _handle(event, context):
     # service recorded before giving up — which for ExtractionOutputIncomplete is
     # the persisted partial result and the error-severity row-shortfall issue.
     t0 = time.time()
+    # In external mode a large section has two invocations: ExternalExtractionWaitStep
+    # sends the request, and ExtractionStep reads the response the agent stored.
+    background = bool((event.get("ShardPlan") or {}).get("external_callback"))
     try:
+        if task_token:
+            extraction_service.start_external_run(
+                document=section_document,
+                section_id=section_id,
+                task_token=task_token,
+                wait_seconds=_callback_timeout_seconds(),
+                deadline_epoch=deadline_epoch,
+            )
+            return None  # Step Functions ignores it, and waits for the token.
         section_document = extraction_service.process_document_section(
             document=section_document,
             section_id=section_id,
             checkpoint_data=checkpoint_data,
             deadline_epoch=deadline_epoch,
+            background_wait_seconds=_callback_timeout_seconds() if background else None,
         )
         # Unreachable today — the extraction service never assigns Status.FAILED,
         # and this handler set the document to EXTRACTING above. Kept as a guard,

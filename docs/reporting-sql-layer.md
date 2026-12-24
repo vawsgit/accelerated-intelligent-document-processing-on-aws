@@ -683,6 +683,7 @@ passes a naive test — while matching nothing a real deployment emits.
 | `ApplyReviewChangesFunction` | `patterns/unified/template.yaml` | `apply-review-changes` | Per-doc, the first step of the run that follows a completed review |
 | `PipelineHooksDispatcherFunction` | `patterns/unified/template.yaml` | `pipeline-hooks` | Sync-invoked per doc (PII, etc.) |
 | `ShardRuntimeFunction` | `patterns/unified/template.yaml` | `shard-runtime` | Per-doc/per-shard Bedrock batch runtime |
+| `ExternalExtractionCompletionFunction` | `patterns/unified/template.yaml` | `extraction` | Per section that an external agent extracts in the background |
 | `InvokeBDAFunction` | `patterns/unified/template.yaml` | `bda` | Per-doc BDA invocation (Blueprint mode) |
 | `BDAProcessResultsFunction` | `patterns/unified/template.yaml` | `bda` | Per-doc BDA result parsing |
 | `BDACompletionFunction` | `patterns/unified/template.yaml` | `bda` | Per-doc BDA completion |

@@ -16,6 +16,7 @@ extraction:
     runtime_arn: ""         # the runtime's name must start with GENAIIDP_
     qualifier: ""           # the runtime endpoint; DEFAULT follows the newest version
     contract_version: "1"   # request and response contract; 1 is the only version
+    long_run_page_threshold: 0   # sections with this many pages run in the background; 0 = never
   # Prompt caching for extraction requests: auto (default) turns every
   # <<CACHEPOINT>> marker into a Bedrock cachePoint on models that support it;
   # off sends none. A cache write costs 1.25x and only pays back when a second

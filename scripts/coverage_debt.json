@@ -436,6 +436,7 @@
         "idp_common/utils/settings_helper.py": 80.95,
         "idp_common/utils/strands_agent_tools/__init__.py": 100.0,
         "idp_common/utils/strands_agent_tools/todo_list.py": 32.35,
+        "idp_common/utils/task_tokens.py": 100.0,
         "idp_common/utils/terraform_stack.py": 63.64,
         "idp_common/utils/transient_errors.py": 100.0,
         "idp_common/workflows/__init__.py": 88.89,
