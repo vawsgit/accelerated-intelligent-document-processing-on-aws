@@ -146,6 +146,26 @@ if [ -d "$PROJECT_ROOT/docs/benchmark-guidance" ]; then
     echo "   ✅ Linked $guidance_count benchmark guidance docs"
 fi
 
+# Step 1g: Symlink the docs/external-extraction/ folder (extraction by an agent the
+# customer hosts: index.md plus one page per question) into
+# src/content/docs/external-extraction/.
+if [ -d "$PROJECT_ROOT/docs/external-extraction" ]; then
+    echo ""
+    echo "🔗 Creating symlinks for external extraction docs..."
+    mkdir -p "$CONTENT_DOCS/external-extraction"
+    external_count=0
+    for md_file in "$PROJECT_ROOT"/docs/external-extraction/*.md; do
+        [ -e "$md_file" ] || continue
+        filename=$(basename "$md_file")
+        target="$CONTENT_DOCS/external-extraction/$filename"
+        # Path: docs-site/src/content/docs/external-extraction/ → 5 levels up
+        [ -L "$target" ] && rm "$target"
+        ln -s "../../../../../docs/external-extraction/$filename" "$target"
+        external_count=$((external_count + 1))
+    done
+    echo "   ✅ Linked $external_count external extraction docs"
+fi
+
 # Step 2: Symlink images/ into src/content/images/ (for ../images/ relative paths in docs)
 # Path: docs-site/src/content/ → 3 levels up to project root
 echo ""
