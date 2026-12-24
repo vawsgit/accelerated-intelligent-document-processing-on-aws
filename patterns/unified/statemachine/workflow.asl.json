@@ -1137,11 +1137,12 @@
                 "BackoffRate": 2
               },
               {
-                "Comment": "A Lambda timeout is DETERMINISTIC, not transient: the document needs more work than the function has time for, so every retry burns another full timeout and fails the same way. Sharing the transient ladder below multiplied that by its attempt count and its backoff, holding a concurrency slot for hours before failing (#917). One attempt, then fail - the policy EvaluationStep already carried, now applied to every Lambda task. Lambda.Unknown is Step Functions' report for an unhandled Lambda fault: a function timeout is one cause and an out-of-memory kill is the other, and neither is fixed by trying again.",
+                "Comment": "A Lambda timeout is DETERMINISTIC, not transient: the document needs more work than the function has time for, so every retry burns another full timeout and fails the same way. Sharing the transient ladder below multiplied that by its attempt count and its backoff, holding a concurrency slot for hours before failing (#917). One attempt, then fail - the policy EvaluationStep already carried, now applied to every Lambda task. Lambda.Unknown is Step Functions' report for an unhandled Lambda fault: a function timeout is one cause and an out-of-memory kill is the other, and neither is fixed by trying again. ExternalExtractionTimeout is an external extraction agent that did not answer in time: each retry waits just as long, and one is enough for an agent that stored its result to replay it.",
                 "ErrorEquals": [
                   "States.Timeout",
                   "Lambda.Unknown",
-                  "Sandbox.Timedout"
+                  "Sandbox.Timedout",
+                  "ExternalExtractionTimeout"
                 ],
                 "IntervalSeconds": 5,
                 "MaxAttempts": 1,

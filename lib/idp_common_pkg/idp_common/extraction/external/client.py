@@ -10,7 +10,7 @@ from typing import Any
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError
+from botocore.exceptions import BotoCoreError, ClientError, ReadTimeoutError
 
 from idp_common.extraction.external.contract import (
     INVALID_RESPONSE,
@@ -26,6 +26,19 @@ _WHERE = "external extraction"
 
 #: The status that answers each mode. A failed run raises before this is consulted.
 _EXPECTED_STATUS = {"sync": "succeeded", "async": "accepted"}
+
+
+class ExternalExtractionTimeout(Exception):
+    """The agent did not answer before the read timeout.
+
+    The class NAME is the contract: ``ExtractionStep`` in ``workflow.asl.json`` lists it
+    with the Lambda timeouts, which are retried once. The transient errors are retried
+    many times, and here each retry waits the whole read timeout again.
+    """
+
+    #: Read by ``utils.transient_errors``. Without it the "timed out" in the message
+    #: makes the Extraction handler rename this error to ``TransientError``.
+    retry_later = False
 
 
 def invoke_external_extraction(
@@ -45,9 +58,10 @@ def invoke_external_extraction(
             other still works.
 
     Raises:
-        TransientError: Throttling, a service-side fault, a retryable conflict or a
-            transport failure, a read timeout included. The workflow retries it with
-            the same request ID.
+        ExternalExtractionTimeout: The agent did not answer within ``read_timeout``.
+            The workflow retries it once, with the same request ID.
+        TransientError: Throttling, a service-side fault, a retryable conflict or any
+            other transport failure. The workflow retries it with the same request ID.
         ExternalExtractionError: Anything a retry will not change. It carries the
             metering of any usage the agent reported.
     """
@@ -73,6 +87,10 @@ def invoke_external_extraction(
             accept="application/json",
             payload=json.dumps(request).encode("utf-8"),
         )["response"].read()
+    except ReadTimeoutError as e:
+        raise ExternalExtractionTimeout(
+            f"the agent did not answer within {read_timeout:.0f} seconds"
+        ) from e
     except (ClientError, BotoCoreError) as e:
         code = type(e).__name__
         if isinstance(e, ClientError):

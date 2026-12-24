@@ -91,7 +91,15 @@ ASL_PATH = REPO_ROOT / "patterns/unified/statemachine/workflow.asl.json"
 _UNQUOTED_PLACEHOLDER_RE = re.compile(r'"\s*:\s*\$\{[^}]+\}')
 
 # Every code that means "the work did not finish in the time available".
-TIMEOUT_ERRORS = frozenset({"Sandbox.Timedout", "States.Timeout", "Lambda.Unknown"})
+TIMEOUT_ERRORS = frozenset(
+    {
+        "Sandbox.Timedout",
+        "States.Timeout",
+        "Lambda.Unknown",
+        # An external extraction agent that did not answer in time.
+        "ExternalExtractionTimeout",
+    }
+)
 # Wildcards match the timeout codes too, so a wildcard retrier is a timeout retrier.
 WILDCARD_ERRORS = frozenset({"States.ALL", "States.TaskFailed"})
 # Codes that genuinely clear on retry; their ladders must not be shortened by this fix.

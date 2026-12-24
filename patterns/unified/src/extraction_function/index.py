@@ -12,12 +12,13 @@ from aws_xray_sdk.core import patch_all, xray_recorder
 
 from idp_common import extraction, get_config, metrics
 from idp_common.docs_service import create_document_service
+from idp_common.dynamodb.service import record_failed_attempt
 from idp_common.extraction.failure import persist_section_after_extraction_failure
 from idp_common.lambda_deadline import lambda_deadline_scope
 from idp_common.models import Document, Status
 from idp_common.utils import calculate_lambda_metering, merge_metering_data
 from idp_common.utils.bedrock_utils import set_lambda_deadline_epoch
-from idp_common.utils.transient_errors import raise_if_transient
+from idp_common.utils.transient_errors import is_transient_error, raise_if_transient
 
 patch_all()
 
@@ -353,6 +354,10 @@ def _handle(event, context):
     execution_arn = getattr(full_document, "workflow_execution_arn", "") or event.get(
         "execution_arn", ""
     )
+    external = config.extraction.mode == "external"
+    if external and not section_document.workflow_execution_arn:
+        # The external agent's request ID is made from it.
+        section_document.workflow_execution_arn = execution_arn
     agentic_enabled = (
         config.extraction.agentic.enabled
         if config.extraction and config.extraction.agentic
@@ -486,6 +491,18 @@ def _handle(event, context):
             section_index=section_index,
             error=error,
         )
+        if external and not is_transient_error(error):
+            # Only when the workflow gives up. An agent that replays its answer to a
+            # retry reports the same usage again, so recording it here as well would
+            # count one run twice.
+            record_failed_attempt(
+                document_service,
+                section_document.input_key,
+                execution_arn,
+                context,
+                section_document.metering,
+                "extraction",
+            )
         # The checkpoint and the per-shard results are deliberately NOT released
         # here (see the success-path cleanup at the very end). ExtractionStep
         # retries a Lambda timeout once and the transient families up to eight

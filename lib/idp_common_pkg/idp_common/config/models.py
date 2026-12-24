@@ -1742,6 +1742,80 @@ def _prompt_attribute_keys(value: Any) -> List[str]:
     return keys
 
 
+#: The name every external extraction agent's runtime starts with. The Extraction
+#: function's role can invoke no other runtime (``patterns/unified/template.yaml``).
+EXTERNAL_RUNTIME_PREFIX = "GENAIIDP_"
+
+#: The AgentCore API's form of a runtime ARN: the ID is the name and ten characters.
+_EXTERNAL_RUNTIME_ARN = re.compile(
+    r"arn:aws[a-z-]*:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:"
+    r"runtime/(?P<name>[A-Za-z][A-Za-z0-9_]*)-[A-Za-z0-9]{10}"
+)
+
+
+class ExternalExtractionConfig(BaseModel):
+    """The agent that ``extraction.mode: external`` sends every section to.
+
+    ``ExtractionConfig`` checks these settings, because they are required only in
+    external mode. In the other modes an incomplete block is kept as it is.
+    """
+
+    runtime_arn: str = Field(
+        default="",
+        description=(
+            "ARN of the agent's Amazon Bedrock AgentCore runtime, in this account "
+            "and Region. The runtime's name must start with GENAIIDP_."
+        ),
+    )
+    qualifier: str = Field(
+        default="",
+        description=(
+            "Name of the runtime endpoint to call, which selects the agent's "
+            "version. DEFAULT follows the newest version, so results can change "
+            "when the agent's owner deploys."
+        ),
+    )
+    contract_version: str = Field(
+        default="1",
+        description="Version of the request and response contract. Only 1 exists.",
+    )
+
+    @field_validator("runtime_arn", "qualifier", "contract_version", mode="before")
+    @classmethod
+    def strip_text(cls, v: Any, info: ValidationInfo) -> str:
+        """Trim the value; None and blank mean the default."""
+        text = "" if v is None else str(v).strip()
+        return text or cls.model_fields[str(info.field_name)].default
+
+    def problem(self) -> Optional[str]:
+        """What stops external mode from calling the agent, or None."""
+        for name in ("runtime_arn", "qualifier"):
+            if not getattr(self, name):
+                return (
+                    f"extraction.external.{name} is required when extraction.mode is "
+                    "'external'"
+                )
+        runtime = _EXTERNAL_RUNTIME_ARN.fullmatch(self.runtime_arn)
+        if runtime is None:
+            return (
+                "extraction.external.runtime_arn must be the ARN of an AgentCore "
+                "runtime, arn:<partition>:bedrock-agentcore:<region>:<account>:"
+                f"runtime/{EXTERNAL_RUNTIME_PREFIX}<name>-<id>, got {self.runtime_arn!r}"
+            )
+        if not runtime["name"].startswith(EXTERNAL_RUNTIME_PREFIX):
+            return (
+                f"extraction.external.runtime_arn names the runtime "
+                f"{runtime['name']!r}. The stack may call only runtimes whose name "
+                f"starts with {EXTERNAL_RUNTIME_PREFIX}"
+            )
+        if self.contract_version != "1":
+            return (
+                "extraction.external.contract_version must be '1', the only version, "
+                f"got {self.contract_version!r}"
+            )
+        return None
+
+
 class ExtractionConfig(RegionalModelDefaults):
     """Document extraction configuration"""
 
@@ -1939,14 +2013,20 @@ class ExtractionConfig(RegionalModelDefaults):
         default=None,
         description=(
             "Extraction mode: 'simple' (single-pass — fast/cheap, best for short "
-            "documents) or 'advanced' (robust/sharded engine for large documents, "
-            "big tables, and completeness). This is the user-facing control; the "
+            "documents), 'advanced' (robust/sharded engine for large documents, "
+            "big tables, and completeness) or 'external' (your own agent on Amazon "
+            "Bedrock AgentCore Runtime, named by 'external'). This is the "
+            "user-facing control; the "
             "underlying 'agentic.enabled' flag is derived from it "
             "('advanced' -> agentic on). If omitted, it is inferred from "
             "agentic.enabled for backward compatibility."
         ),
     )
     agentic: AgenticConfig = Field(default_factory=AgenticConfig)
+    external: ExternalExtractionConfig = Field(
+        default_factory=ExternalExtractionConfig,
+        description="The agent that extraction.mode 'external' calls.",
+    )
     confidence: ConfidenceConfig = Field(
         default_factory=ConfidenceConfig,
         description=(
@@ -2039,9 +2119,9 @@ class ExtractionConfig(RegionalModelDefaults):
         if v is None or (isinstance(v, str) and not v.strip()):
             return None
         v_str = str(v).strip().lower()
-        if v_str not in ("simple", "advanced"):
+        if v_str not in ("simple", "advanced", "external"):
             raise ValueError(
-                f"extraction.mode must be 'simple' or 'advanced', got {v!r}"
+                f"extraction.mode must be 'simple', 'advanced' or 'external', got {v!r}"
             )
         return v_str
 
@@ -2050,8 +2130,8 @@ class ExtractionConfig(RegionalModelDefaults):
         """Reconcile the user-facing extraction.mode with agentic.enabled.
 
         - If ``mode`` is set, it is authoritative: 'advanced' -> agentic.enabled=True,
-          'simple' -> False (so all existing ``agentic.enabled`` read-sites keep
-          working while the UI exposes only Simple/Advanced).
+          'simple' and 'external' -> False (so all existing ``agentic.enabled``
+          read-sites keep working while the UI exposes only the mode).
         - If ``mode`` is omitted (legacy config), infer it from agentic.enabled so the
           field is always populated for the UI.
         """
@@ -2059,6 +2139,13 @@ class ExtractionConfig(RegionalModelDefaults):
             self.agentic.enabled = self.mode == "advanced"
         else:
             self.mode = "advanced" if self.agentic.enabled else "simple"
+        return self
+
+    @model_validator(mode="after")
+    def external_mode_names_an_agent(self) -> Self:
+        """Refuse external mode without an agent the stack can call."""
+        if self.mode == "external" and (problem := self.external.problem()):
+            raise ValueError(problem)
         return self
 
     @model_validator(mode="after")

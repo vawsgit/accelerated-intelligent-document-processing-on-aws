@@ -350,7 +350,8 @@ Parameters:
     Description: >-
       Create the bedrock-agentcore Interface endpoint. Off by default; needed when
       this runs in the VPC without egress: AgentCore Code Interpreter sessions for
-      the analytics agent. See scripts/vpc_endpoint_inventory.yaml.
+      the analytics agent; the agent that external extraction calls
+      (extraction.mode external). See scripts/vpc_endpoint_inventory.yaml.
 
   CreateRdsDataEndpoint:
     Type: String

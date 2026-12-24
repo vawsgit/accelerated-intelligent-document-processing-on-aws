@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from idp_common.extraction.external import ExternalExtractionTimeout
+
 ASL_PATH = Path(__file__).resolve().parents[1] / "statemachine" / "workflow.asl.json"
 # Anchored on the key's CLOSING QUOTE. A bare ``:\s*\$\{…\}`` also matches inside
 # quoted values — the nine task resources are
@@ -107,6 +109,17 @@ def test_transient_error_is_retried(states, task):
     )
     for n in ("ThrottlingException", "ServiceUnavailableException"):
         assert n in names, f"{task} lost {n}"
+
+
+def test_an_external_agent_that_times_out_is_retried_once(states):
+    """Each retry waits the whole read timeout again, so the ladder of the transient
+    errors would hold the document for hours."""
+    retriers = [
+        r
+        for r in _find_state(states, "ExtractionStep")["Retry"]
+        if ExternalExtractionTimeout.__name__ in r["ErrorEquals"]
+    ]
+    assert [r["MaxAttempts"] for r in retriers] == [1]
 
 
 @pytest.mark.parametrize("task", TASKS)

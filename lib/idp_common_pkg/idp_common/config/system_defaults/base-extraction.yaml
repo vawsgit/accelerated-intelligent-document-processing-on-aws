@@ -7,8 +7,15 @@
 
 extraction:
   # Extraction mode (user-facing): simple = single-pass; advanced = robust/sharded
-  # engine. agentic.enabled is derived from this by the config model.
+  # engine; external = your own agent on AgentCore Runtime (see external below).
+  # agentic.enabled is derived from this by the config model.
   mode: simple
+  # The agent that mode: external sends every section to. runtime_arn and qualifier
+  # are required in that mode and ignored in the others.
+  external:
+    runtime_arn: ""         # the runtime's name must start with GENAIIDP_
+    qualifier: ""           # the runtime endpoint; DEFAULT follows the newest version
+    contract_version: "1"   # request and response contract; 1 is the only version
   # Prompt caching for extraction requests: auto (default) turns every
   # <<CACHEPOINT>> marker into a Bedrock cachePoint on models that support it;
   # off sends none. A cache write costs 1.25x and only pays back when a second
