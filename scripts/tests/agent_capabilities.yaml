@@ -1177,6 +1177,27 @@ entries:
     inputs: [document_content, document_attributes, configuration]
     outputs: [processing_results]
 
+  sample-external-extraction-agent:
+    surfaces:
+      - construct:samples/agentcore-extraction-agent/agent/extract.py::Extraction.__init__::Agent
+      - construct:samples/agentcore-extraction-agent/agent/extract.py::Extraction.__init__::BedrockModel
+    note: >-
+      A sample that a user deploys to AgentCore Runtime beside a stack; no template of
+      the accelerator deploys it. Its two tools are PythonAgentTool objects, which the
+      census does not derive: view_page returns the image of a page of the requested
+      section, chosen by page ID from the request's own list, and return_fields keeps
+      its input as the run's result and ends the loop. The prompt holds the section's
+      class name and OCR text, and the class schema is the input definition of
+      return_fields. The result goes back to the Extraction step, in the call or as a
+      response file, where it is validated like any other extraction result. The role in
+      the sample's template can read page files of one output bucket, write only
+      sections/*/external/*.response.json there, and call one inference profile. The
+      runtime's network mode is PUBLIC, so code in the agent could reach the internet;
+      neither tool does.
+    reads: [this_document]
+    inputs: [document_content, configuration]
+    outputs: [processing_results]
+
   document-summary-and-rule-validation:
     declared:
       - lib/idp_common_pkg/idp_common/summarization/service.py::SummarizationService.process_document
