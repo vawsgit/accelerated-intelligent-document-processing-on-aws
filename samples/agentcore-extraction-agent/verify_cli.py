@@ -24,6 +24,8 @@ from pathlib import Path
 import boto3
 
 SECONDS_BETWEEN_LOOKS = 5
+# Every section is extracted. With the second status, a person must review the document.
+EXTRACTED = {"COMPLETED", "HITL_IN_PROGRESS"}
 ENDED_WITHOUT_RESULT = {"FAILED", "ABORTED", "REJECTED", "REDACTED_SUPERSEDED"}
 
 
@@ -53,7 +55,7 @@ def main(arguments=None):
     status = record.get("ObjectStatus", "not picked up yet")
     if status in ENDED_WITHOUT_RESULT:
         return finish([f"the document ended as {status}: {error_of(session, record)}"])
-    if status != "COMPLETED":
+    if status not in EXTRACTED:
         limit = options.timeout_minutes
         return finish([f"after {limit} minutes the document's status is {status}"])
 
@@ -104,7 +106,7 @@ def wait_for(table, key, seconds):
         if status != shown:
             print(f"Status:   {status}")
             shown = status
-        if status == "COMPLETED" or status in ENDED_WITHOUT_RESULT:
+        if status in EXTRACTED | ENDED_WITHOUT_RESULT:
             return record
         if time.monotonic() > end:
             return record
