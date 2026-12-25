@@ -159,8 +159,17 @@ export default defineConfig({
               label: "External Extraction",
               items: [
                 { label: "Overview", slug: "external-extraction" },
+                {
+                  label: "Tutorial: Deploy the Sample Agent",
+                  slug: "external-extraction/tutorial-deploy-the-sample-agent",
+                },
                 { label: "How It Works", slug: "external-extraction/how-it-works" },
+                {
+                  label: "Write Your Own Agent",
+                  slug: "external-extraction/write-your-own-agent",
+                },
                 { label: "Turn It On", slug: "external-extraction/turn-on-external-extraction" },
+                { label: "Verify a Deployment", slug: "external-extraction/verify-a-deployment" },
                 {
                   label: "Extract Large Sections",
                   slug: "external-extraction/extract-large-sections",
