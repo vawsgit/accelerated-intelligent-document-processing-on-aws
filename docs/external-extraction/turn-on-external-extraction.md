@@ -16,7 +16,8 @@ You need:
 
 - A deployed stack, in a commercial AWS Region.
 - An agent that follows [version 1 of the contract](./contract-v1.md), deployed on AgentCore
-  Runtime in the stack's account and Region. The accelerator does not include one.
+  Runtime in the stack's account and Region. To try the mode without an agent of your own, do the
+  [tutorial](./tutorial-deploy-the-sample-agent.md).
 - A runtime name that starts with `GENAIIDP_`. A runtime cannot be renamed, so create it with this
   name.
 - An execution role for the agent that can
@@ -103,6 +104,8 @@ You can make the same change in the web UI. On the Configuration page, set **Ext
 3. Open the document in the web UI.
 4. Open the **Processing Report** of a section.
 5. Make sure that it says **External agent extraction**, and names your runtime and endpoint.
+
+To check every section with one command instead, see [Verify a Deployment](./verify-a-deployment.md).
 
 ## If the document fails
 

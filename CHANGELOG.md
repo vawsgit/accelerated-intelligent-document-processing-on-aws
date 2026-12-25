@@ -51,6 +51,8 @@ This release tightens access controls across the solution: who can change config
 
 - **An external extraction agent can work for hours on a large section.** With the new `extraction.external.long_run_page_threshold` (default `0`, off), a section with at least that many pages is sent as an `async` request: the agent accepts it, works in the background and writes its response to the output bucket, and the workflow waits for it instead of holding a function for 15 minutes. The new stack parameter `ExternalExtractionCallbackTimeoutSeconds` (default 7200) limits the wait. The agent's role needs `s3:PutObject` on its own response keys. See [Extract Large Sections](docs/external-extraction/extract-large-sections.md).
 
+- **A sample external extraction agent, and a command that checks a deployment.** `samples/agentcore-extraction-agent` holds a Strands agent for Amazon Bedrock AgentCore Runtime that follows the whole contract, with a CloudFormation template, tests against the contract's schemas and a notebook. Its `verify_cli.py` processes one document on a deployed stack and checks how each section was extracted, for any agent. Start with the [tutorial](docs/external-extraction/tutorial-deploy-the-sample-agent.md).
+
 ### Changed
 
 - **A refused `deleteDiscoveryJob` is labelled `authzControl: resource`.** The refusal of a discovery job outside the caller's scope, started by another user, or missing is a per-object refusal and is now labelled as one rather than `resolver`; the status, `errorType` and message are unchanged. See [RBAC](docs/rbac.md#which-control-refused--errors0authzcontrol).

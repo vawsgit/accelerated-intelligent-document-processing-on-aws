@@ -26,8 +26,10 @@ in every other case. They need no agent, and they split and retry large document
 
 ## What you need
 
-- An agent that follows [version 1 of the contract](./contract-v1.md). The accelerator does not
-  include one.
+- An agent that follows [version 1 of the contract](./contract-v1.md). A stack does not include one.
+  The repository has a
+  [sample agent](https://github.com/aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws/tree/develop/samples/agentcore-extraction-agent)
+  that you can deploy and change.
 - An AgentCore runtime for it, in the same AWS account and Region as the stack, with a name that
   starts with `GENAIIDP_`.
 - Pipeline mode. Blueprint mode (`use_aws_blueprints: true`) does its own extraction and ignores
@@ -47,8 +49,11 @@ in every other case. They need no agent, and they split and retry large document
 
 | Page | Read it to |
 |---|---|
+| [Tutorial: Deploy the Sample Agent](./tutorial-deploy-the-sample-agent.md) | See external extraction work on your own stack before you build an agent |
 | [How External Extraction Works](./how-it-works.md) | Understand what the accelerator does, what the agent does, and what happens when something fails |
+| [Write Your Own Agent](./write-your-own-agent.md) | Turn the sample into your agent, and avoid the common mistakes |
 | [Turn On External Extraction](./turn-on-external-extraction.md) | Point a configuration profile at your agent and process a document |
+| [Verify a Deployment](./verify-a-deployment.md) | Check with one command that a stack and its agent work together |
 | [Extract Large Sections](./extract-large-sections.md) | Let the agent work in the background on sections that need more than 14 minutes |
 | [Run in a Private Network](./run-in-a-private-network.md) | Use an agent when the stack's functions run in your VPC |
 | [Agent Contract, Version 1](./contract-v1.md) | Build the agent: every field of the request and the response |

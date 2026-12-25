@@ -59,8 +59,11 @@ use **Guides** for a task, **Concepts** to understand how the solution works, an
   - [Schema Enforcement](./schema-enforcement.md) - Make the extraction reply match the document schema: Bedrock structured outputs or a forced tool call
   - **External Extraction**
     - [Overview](./external-extraction/index.md) - Have an agent you host on Amazon Bedrock AgentCore Runtime extract the fields of each section
+    - [Tutorial: Deploy the Sample Agent](./external-extraction/tutorial-deploy-the-sample-agent.md) - See external extraction work on your own stack before you build an agent
     - [How It Works](./external-extraction/how-it-works.md) - What the accelerator does, what the agent does, and what happens when something fails
+    - [Write Your Own Agent](./external-extraction/write-your-own-agent.md) - Turn the sample into your agent, and avoid the common mistakes
     - [Turn It On](./external-extraction/turn-on-external-extraction.md) - Point a configuration profile at your agent and process a document
+    - [Verify a Deployment](./external-extraction/verify-a-deployment.md) - Check with one command that a stack and its agent work together
     - [Extract Large Sections](./external-extraction/extract-large-sections.md) - Let the agent work in the background on sections that need more than 14 minutes
     - [Run in a Private Network](./external-extraction/run-in-a-private-network.md) - The VPC endpoint the stack needs to reach the agent
     - [Agent Contract, Version 1](./external-extraction/contract-v1.md) - Every field of the request and the response
