@@ -39,9 +39,29 @@ To run it on the newest tests, merge `internal` into `internal-ci` and push.
 
 ## How this folder is stored
 
-This folder is a separate checkout of the branch `internal`, inside the main checkout.
-`.git/info/exclude` hides it from the branches of the accelerator, so `git add -A` there
-never picks it up.
+This folder is a separate checkout (a git worktree) of the branch `internal`, inside the main
+checkout. The file `.git/info/exclude` hides it from the branches of the accelerator, so
+`git add -A` there never picks it up.
+
+Git does not commit or push `.git/info/exclude`, so set it up once in each clone. From the
+root of the main checkout:
+
+1. Hide the folder:
+   `echo '/internal/' >> "$(git rev-parse --git-path info/exclude)"`
+2. Get the branch: `git fetch origin internal`
+3. Create the folder: `git worktree add internal internal`
+4. Check the rule: `git check-ignore -v internal`. It prints the line of `info/exclude` that
+   hides the folder. If it prints nothing, repeat step 1.
+
+- The `/` at the start limits the rule to the folder at the root. Other folders named
+  `internal` stay visible.
+- All worktrees of a clone share the file, so one line covers them.
+- Use `info/exclude` and not `.gitignore`. Git tracks `.gitignore`, so the line would show up
+  in a pull request.
+- To hide another private file, such as `CLAUDE.local.md`, add its path the same way. The
+  rule has no effect on a file that git already tracks.
+
+To work with this folder:
 
 - To save a change to these files, commit it here: `git -C internal commit`, then
   `git -C internal push origin internal`.
