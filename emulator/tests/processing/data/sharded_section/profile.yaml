@@ -20,6 +20,7 @@ classes:
 extraction:
   mode: advanced
   confidence: {mode: "off"}
-  agentic: {max_pages_per_shard: 1}
+  # Without the limit of 0, a release that has it gives this short section to one agent.
+  agentic: {max_pages_per_shard: 1, single_agent_token_limit: 0}
 summarization: {enabled: false}
 evaluation: {enabled: false}
