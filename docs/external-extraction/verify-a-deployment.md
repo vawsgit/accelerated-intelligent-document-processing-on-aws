@@ -53,6 +53,10 @@ For the document:
 - It was processed without an error.
 - Its usage holds the tokens that the agent reported.
 
+A document with the status `HITL_IN_PROGRESS` waits for a
+[human review](../human-review.md), for example because a value has a low confidence. Its sections
+are extracted, so the script checks them and does not wait for the review.
+
 It does not check whether the values are right. Use [Test Studio](../test-studio.md) for that.
 
 The script exits with `0` when every check passes and with `1` when one fails, so you can use it in

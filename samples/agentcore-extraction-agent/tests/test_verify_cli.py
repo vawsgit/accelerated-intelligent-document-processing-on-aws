@@ -137,6 +137,16 @@ def test_each_reason_to_fail_is_named(stack, check, change, reason):
     assert "PASSED" not in out
 
 
+@pytest.mark.parametrize(("method", "code"), [("external", 0), ("traditional", 1)])
+def test_a_document_that_waits_for_a_person_is_checked(stack, check, method, code):
+    # A script that waits for the review reads the last status.
+    stack.status = ["RUNNING", "HITL_IN_PROGRESS", "FAILED"]
+    stack.method = method
+    found, out = check("--background-from", "3")
+    assert found == code
+    assert "section 2: W2, 5 page(s), 2 value(s), in the background\n" in out
+
+
 def test_two_checks_at_the_same_moment_use_two_documents(stack, check):
     keys = set()
     for _ in range(2):
