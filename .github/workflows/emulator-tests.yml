@@ -1,0 +1,91 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+# Runs the emulator tests on GitHub. This file is only on the branch `internal-ci`, so no
+# other branch starts it. To run it again, merge `internal` into `internal-ci` and push.
+#
+# The tests need no AWS account, so the job has no credentials.
+
+name: Emulator Tests
+
+on:
+  push:
+    branches: [internal-ci]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator_tests:
+    name: Emulator Tests (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: fork
+            repository: ${{ github.repository }}
+            ref: feature/idp-agentx
+            external: true
+          # External extraction is only in the fork, so its scenarios cannot pass here.
+          - name: upstream develop
+            repository: aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws
+            ref: develop
+            external: false
+
+    # On the runner itself and not in a container, because the tests start a container and
+    # reach it on this host's loopback address.
+    steps:
+      - name: Check out the accelerator
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+
+      - name: Check out the emulator tests
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          path: internal
+          persist-credentials: false
+
+      - name: Remove the external extraction scenarios
+        if: ${{ !matrix.external }}
+        run: rm internal/emulator/tests/agents/external_*_test.py
+
+      - name: Show the commit under test
+        run: git log -1 --format='%H %cd %s'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.3.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+
+      - name: Install the Python environment and the browser
+        run: make -f internal/emulator/Makefile emulator-setup
+
+      - name: Check the harness, without Docker
+        run: make -f internal/emulator/Makefile emulator-check
+
+      - name: Run the emulator tests
+        run: make -f internal/emulator/Makefile emulator-test
+
+      - name: Upload the verdict and the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: emulator-tests-${{ matrix.external && 'fork' || 'upstream' }}
+          path: |
+            scratch/emulator-tests/verdict.json
+            scratch/emulator-tests/logs/
+            test-reports/emulator-tests.xml
+          if-no-files-found: ignore
+          retention-days: 7
