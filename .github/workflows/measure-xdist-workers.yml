@@ -10,15 +10,14 @@ permissions:
   contents: read
 
 jobs:
-  measure:
-    name: Workers in order ${{ matrix.order }}
+  memory:
+    name: Memory per test, ${{ matrix.n }} workers
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # Each worker count runs once in each position, always on one runner.
-        order: ["2 3 4", "3 4 2", "4 2 3"]
+        n: ["2", "4"]
     container:
       image: python:3.13-bookworm
     steps:
@@ -45,38 +44,50 @@ jobs:
           lscpu | grep -E 'Model name|Thread|Core|^CPU\(s\)' || true
           grep MemTotal /proc/meminfo
 
-      # Compiles bytecode and fills the page cache, so the first position pays no more.
-      - name: Warm up
+      # The fork holds no release tags, and two tests read them.
+      - name: Fetch the upstream release tags
+        run: git fetch --quiet --tags https://github.com/aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws.git
+
+      # With setproctitle installed, xdist puts the running test in the process title.
+      - name: Install setproctitle
         shell: bash
-        run: make -C lib/idp_common_pkg test-unit PYTEST_PARALLEL="-n 2 --collect-only -q" > /dev/null
+        run: uv pip install setproctitle
 
       - name: Measure
         shell: bash
         env:
-          ORDER: ${{ matrix.order }}
+          N: ${{ matrix.n }}
         run: |
-          out="$(mktemp -d)"
-          failed=0
-          position=0
-          for n in $ORDER; do
-            position=$((position + 1))
-            rm -rf lib/idp_common_pkg/test-reports lib/idp_common_pkg/.coverage
-            ( while true; do awk '/MemAvailable/ {print $2}' /proc/meminfo; sleep 2; done ) > "$out/mem.$n" &
-            sampler=$!
-            head -1 /proc/stat > "$out/cpu.$n"
-            start=$(date +%s)
-            rc=0
-            make test-cicd -C lib/idp_common_pkg SKIP_INSTALL=1 PYTEST_PARALLEL="-n $n" > "$out/log.$n" 2>&1 || rc=$?
-            wall=$(( $(date +%s) - start ))
-            head -1 /proc/stat >> "$out/cpu.$n"
-            kill "$sampler" || true
-            busy=$(awk '{t=0; for (i=2; i<=9; i++) t+=$i; idle=$5+$6; if (NR==1) {t0=t; i0=idle} else printf "%.0f", 100*(1-(idle-i0)/(t-t0))}' "$out/cpu.$n")
-            total=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
-            peak=$(awk -v t="$total" 'NR==1 || $1<m {m=$1} END {printf "%.1f", (t-m)/1048576}' "$out/mem.$n")
-            workers=$(grep -oE 'created: [0-9]+/[0-9]+' "$out/log.$n" | head -1 || true)
-            summary=$(grep -E '[0-9]+ passed' "$out/log.$n" | tail -1 | tr -d '=' || true)
-            cov=$(grep -oE 'Total coverage: [0-9.]+%' "$out/log.$n" || true)
-            echo "RESULT order=[$ORDER] position=$position n=$n rc=$rc wall=${wall}s cpu=${busy}% peak_used=${peak}GiB | $workers | $summary | $cov" | tee -a "$GITHUB_STEP_SUMMARY"
-            if [ "$rc" -ne 0 ]; then failed=1; tail -80 "$out/log.$n"; fi
-          done
-          exit "$failed"
+          cat > /tmp/sampler.py <<'PYEOF'
+          import os, time
+          def meminfo():
+              return {l.split(":")[0]: int(l.split()[1]) / 1048576 for l in open("/proc/meminfo")}
+          def procs():
+              out = []
+              for pid in filter(str.isdigit, os.listdir("/proc")):
+                  try:
+                      rss = int(open(f"/proc/{pid}/statm").read().split()[1]) * 4096 / 2**30
+                      cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace")
+                  except (OSError, IndexError, ValueError):
+                      continue
+                  out.append((rss, pid, cmd[:230]))
+              return sorted(out, reverse=True)[:6]
+          start, peak, last = time.time(), 0.0, -99.0
+          while True:
+              m, t = meminfo(), time.time() - start
+              used = m["MemTotal"] - m["MemAvailable"]
+              if used > peak + 0.4 or t - last >= 30:
+                  peak, last = max(peak, used), t
+                  print(f"MEM t={t:.0f}s used={used:.1f} anon={m['AnonPages']:.1f} shmem={m['Shmem']:.1f} swapfree={m['SwapFree']:.1f}", flush=True)
+                  for rss, pid, cmd in procs()[: 6 if used > 6 else 2]:
+                      print(f"    rss={rss:.2f} pid={pid} {cmd}", flush=True)
+              time.sleep(0.5)
+          PYEOF
+          python3 /tmp/sampler.py > /tmp/mem.txt &
+          sampler=$!
+          rc=0
+          make test-cicd -C lib/idp_common_pkg SKIP_INSTALL=1 PYTEST_PARALLEL="-n $N" > /tmp/log.txt 2>&1 || rc=$?
+          kill "$sampler" || true
+          cat /tmp/mem.txt
+          grep -E '[0-9]+ passed|^FAILED|created:' /tmp/log.txt || true
+          exit "$rc"
