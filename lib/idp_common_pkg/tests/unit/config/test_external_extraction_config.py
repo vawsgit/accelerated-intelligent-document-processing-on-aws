@@ -104,3 +104,20 @@ def test_the_agentic_flag_is_reported_with_the_mode_that_runs():
     extraction = {**_external(), "agentic": {"enabled": True}}
     (warning,) = _warnings(extraction, "agentic.enabled is true")
     assert "extraction will run in external mode" in warning
+
+
+def test_no_section_runs_in_the_background_by_default():
+    config = ExtractionConfig(**_external())
+    assert config.external.long_run_page_threshold == 0
+
+
+@pytest.mark.parametrize("value", [3, "3"])
+def test_a_page_threshold_is_accepted(value):
+    config = ExtractionConfig(**_external(long_run_page_threshold=value))
+    assert config.external.long_run_page_threshold == 3
+
+
+@pytest.mark.parametrize("value", [-1, 2.5, "many"])
+def test_a_page_threshold_that_is_no_whole_number_is_refused(value):
+    with pytest.raises(ValidationError, match="long_run_page_threshold"):
+        ExtractionConfig(**_external(long_run_page_threshold=value))

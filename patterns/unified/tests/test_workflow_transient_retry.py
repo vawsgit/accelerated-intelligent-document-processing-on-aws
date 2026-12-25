@@ -42,6 +42,7 @@ _UNQUOTED_PLACEHOLDER_RE = re.compile(r'"\s*:\s*\$\{[^}]+\}')
 TASKS = (
     "OCRStep",
     "ClassificationStep",
+    "ExternalExtractionWaitStep",
     "ExtractionStep",
     "AssessmentStep",
     "ExtractionPlanStep",
@@ -111,12 +112,13 @@ def test_transient_error_is_retried(states, task):
         assert n in names, f"{task} lost {n}"
 
 
-def test_an_external_agent_that_times_out_is_retried_once(states):
+@pytest.mark.parametrize("task", ["ExtractionStep", "ExternalExtractionWaitStep"])
+def test_an_external_agent_that_times_out_is_retried_once(states, task):
     """Each retry waits the whole read timeout again, so the ladder of the transient
     errors would hold the document for hours."""
     retriers = [
         r
-        for r in _find_state(states, "ExtractionStep")["Retry"]
+        for r in _find_state(states, task)["Retry"]
         if ExternalExtractionTimeout.__name__ in r["ErrorEquals"]
     ]
     assert [r["MaxAttempts"] for r in retriers] == [1]

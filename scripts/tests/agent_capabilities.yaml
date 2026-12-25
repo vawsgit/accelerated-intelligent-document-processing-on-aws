@@ -431,7 +431,8 @@ roles:
     template: patterns/unified/template.yaml
     object_access:
       - {kind: read, bucket: InputBucket, key: /*, uses: reads the uploaded document's pages}
-      - {kind: read, bucket: OutputBucket, key: /*, uses: reads OCR and classification output}
+      - {kind: read, bucket: OutputBucket, key: /*,
+         uses: "reads OCR and classification output, and the response an external agent stored"}
       - {kind: write, bucket: OutputBucket, key: /*, uses: writes extraction results}
       - {kind: read, bucket: WorkingBucket, key: /*, uses: "loads the compressed document (Document.load_document) and reads its
            checkpoint and per-shard results"}

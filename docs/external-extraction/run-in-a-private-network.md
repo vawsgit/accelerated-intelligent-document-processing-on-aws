@@ -64,6 +64,11 @@ retries once, and an agent that stored its answer can
 This behaviour has not been measured with an interface VPC endpoint. Test your longest section
 before you rely on it in a VPC.
 
+To avoid it, let the agent [work in the background](./extract-large-sections.md) on the sections
+that take longer than 350 seconds. The call then ends as soon as the agent accepts the request, and
+no connection stays open during the work. The function that continues the workflow needs a route to
+AWS Step Functions (`states`), whose endpoint the accelerator's endpoint tools create by default.
+
 ## The agent's own network
 
 The agent's runtime has its own network settings, which this endpoint does not change. If you attach

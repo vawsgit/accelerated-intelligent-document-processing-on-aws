@@ -32,6 +32,8 @@ TEMPLATE = PATTERN / "template.yaml"
 SERVICES = re.compile(
     r"\b(ClassificationService|AssessmentService|ExtractionService)\b"
 )
+#: The module of an absolute import, at any indentation (handlers import lazily too).
+IMPORTED = re.compile(r"^\s*(?:from|import)\s+(\w+)", re.MULTILINE)
 GRANT_RESOURCE = "function:GENAIIDP-*"
 
 
@@ -73,11 +75,34 @@ def _source_dir(props, metadata) -> Path | None:
     return candidate if candidate.is_dir() else None
 
 
-def _uses_services(source: Path) -> bool:
+def _modules(props, source: Path) -> set[Path]:
+    """The function's handler module, and the modules beside it that it imports.
+
+    Several functions share one image and differ only in ``ImageConfig.Command``, so
+    the folder says what the image holds and not what this function runs. A function
+    that names no handler module in the folder is read as running all of it.
+    """
+    everything = {p for p in source.glob("*.py") if not p.name.startswith("test")}
+    command = (props.get("ImageConfig") or {}).get("Command") or [""]
+    pending = {source / f"{str(command[0]).rpartition('.')[0]}.py"}
+    if not pending <= everything:
+        return everything
+    found: set[Path] = set()
+    while pending:
+        path = pending.pop()
+        found.add(path)
+        imported = {
+            source / f"{name}.py"
+            for name in IMPORTED.findall(path.read_text(encoding="utf-8"))
+        }
+        pending |= (imported & everything) - found
+    return found
+
+
+def _uses_services(props, source: Path) -> bool:
     return any(
         SERVICES.search(path.read_text(encoding="utf-8", errors="ignore"))
-        for path in source.glob("*.py")
-        if not path.name.startswith("test")
+        for path in _modules(props, source)
     )
 
 
@@ -103,7 +128,7 @@ def _reaching() -> dict:
     out = {}
     for name, (props, metadata) in _functions().items():
         source = _source_dir(props, metadata)
-        if source is not None and _uses_services(source):
+        if source is not None and _uses_services(props, source):
             out[name] = props
     return out
 
@@ -117,6 +142,12 @@ def test_the_derived_set_is_not_empty_and_includes_the_shard_runtime():
         "ExtractionFunction",
     } <= set(reaching), sorted(reaching)
     assert "ShardRuntimeFunction" in reaching, sorted(reaching)
+
+
+def test_a_function_is_judged_by_the_handler_it_runs():
+    """It shares ExtractionFunction's image, and only returns a task token."""
+    assert "ExternalExtractionCompletionFunction" in _functions()
+    assert "ExternalExtractionCompletionFunction" not in _reaching()
 
 
 @pytest.mark.parametrize("name", sorted(_reaching()))

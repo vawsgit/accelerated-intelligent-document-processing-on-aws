@@ -260,6 +260,7 @@ requirement is a floor: add that demand to the models it uses yourself.
 - `ExecutionTimeThresholdMs`: Slow-execution alarm threshold (default: 300000 ms); it alerts, it does not stop anything
 - `WorkflowExecutionTimeoutSeconds`: Execution-level bound on a single document's workflow (default: 21600 s, i.e. 6 hours). Raise it if legitimate runs of your largest packets approach it; tripping it discards the execution's completed work
 - `BDACallbackTimeoutSeconds`: BDA completion-callback bound (default: 7200 s); keep it below `WorkflowExecutionTimeoutSeconds`
+- `ExternalExtractionCallbackTimeoutSeconds`: How long a section waits for an external agent that works in the background (default: 7200 s); keep it below `WorkflowExecutionTimeoutSeconds`. The waiting document counts toward `MaxConcurrentWorkflows`
 - `QueueStalledAgeThresholdSeconds`: Stalled-queue alarm threshold (default: 1800 s). Raise it if bulk uploads against a low `MaxConcurrentWorkflows` alarm while progressing normally
 
 **Processing Configuration**:

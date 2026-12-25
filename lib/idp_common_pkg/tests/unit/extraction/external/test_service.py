@@ -9,23 +9,28 @@ model call of the accelerator's own fails the test that made it.
 
 from __future__ import annotations
 
+import io
 import json
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from botocore.exceptions import ClientError
 
 from idp_common import metrics
 from idp_common.config.models import IDPConfig
 from idp_common.extraction.external import (
     ExternalExtractionError,
     ExternalExtractionTimeout,
-    parse_response,
+    parse_answer,
+    response_key,
 )
 from idp_common.extraction.service import ExtractionOutputIncomplete, ExtractionService
 from idp_common.models import Document, Page, Section
-from idp_common.utils.transient_errors import TransientError
+from idp_common.utils.task_tokens import StoredToken
+from idp_common.utils.transient_errors import TransientError, is_transient_error
 
 pytestmark = pytest.mark.unit
 
@@ -65,6 +70,13 @@ def _usage(tokens: int) -> list[dict[str, Any]]:
     ]
 
 
+REQUESTED_AT = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+
+
+class NoSuchKey(Exception):
+    pass
+
+
 class World:
     """The agent, the S3 objects and the metrics of one test."""
 
@@ -79,7 +91,11 @@ class World:
         self.page_text = "Invoice A-1"
         self.saved: dict[str, Any] | None = None
         self.save_error: Exception | None = None
+        self.read_error: Exception | None = None
         self.metrics: dict[str, list[float]] = {}
+        #: Key in the output bucket -> (body, time written).
+        self.stored: dict[str, tuple[bytes, datetime]] = {}
+        self.tokens: dict[str, StoredToken] = {}
 
     def invoke(self, runtime_arn, qualifier, request, read_timeout):
         self.calls.append(
@@ -97,7 +113,8 @@ class World:
             "request_id": request["request_id"],
             **self.answer,
         }
-        return parse_response(json.dumps(body))
+        status = "accepted" if request["mode"] == "async" else "succeeded"
+        return parse_answer(json.dumps(body), request["request_id"], status)
 
     def fail(self, code: str, message: str, usage: list | None = None) -> None:
         self.answer = {
@@ -114,6 +131,31 @@ class World:
     def put_metric(self, name, value, unit="Count", **_kwargs):
         self.metrics.setdefault(name, []).append(value)
 
+    def store_token(self, key, token, wait_seconds):
+        self.tokens[key] = StoredToken(token, REQUESTED_AT)
+
+    def write_response(self, document: Document, minutes: float = 40, **overrides):
+        """What the agent does at the end of a background run."""
+        section = document.sections[0]
+        key = response_key(document, section)
+        body = {
+            "contract_version": "1",
+            "request_id": key.rsplit("/", 1)[-1].removesuffix(".response.json"),
+            **self.answer,
+            **overrides,
+        }
+        written = REQUESTED_AT + timedelta(minutes=minutes)
+        self.stored[key] = (json.dumps(body).encode(), written)
+
+    def get_object(self, Bucket, Key):
+        assert Bucket == "out"
+        if self.read_error:
+            raise self.read_error
+        if Key not in self.stored:
+            raise NoSuchKey(Key)
+        body, written = self.stored[Key]
+        return {"Body": io.BytesIO(body), "LastModified": written}
+
 
 @pytest.fixture
 def world(monkeypatch) -> World:
@@ -128,6 +170,12 @@ def world(monkeypatch) -> World:
     monkeypatch.setattr(f"{service}.metrics.put_metric", w.put_metric)
     monkeypatch.setattr("idp_common.s3.get_text_content", lambda uri: w.page_text)
     monkeypatch.setattr("idp_common.s3.write_content", w.write)
+    client = SimpleNamespace(
+        get_object=w.get_object, exceptions=SimpleNamespace(NoSuchKey=NoSuchKey)
+    )
+    monkeypatch.setattr("idp_common.s3.get_s3_client", lambda: client)
+    monkeypatch.setattr(f"{service}.store_task_token", w.store_token)
+    monkeypatch.setattr(f"{service}.read_task_token", w.tokens.get)
     monkeypatch.setenv("AWS_REGION", "us-east-1")
     return w
 
@@ -431,3 +479,206 @@ class TestMetrics:
         _extract()
         assert "ExternalAgentLatency" in refused
         assert world.saved["inference_result"]["number"] == "A-1"
+
+
+def _background(threshold: int = 3, **extraction: Any):
+    external = {
+        "runtime_arn": RUNTIME_ARN,
+        "qualifier": "v1",
+        "long_run_page_threshold": threshold,
+    }
+    return _service(external=external, **extraction)
+
+
+class TestWhichSectionsRunInTheBackground:
+    @pytest.mark.parametrize(
+        ("threshold", "pages", "expected"),
+        [(3, 2, False), (3, 3, True), (3, 5, True), (0, 200, False)],
+    )
+    def test_the_page_threshold_decides(self, world, threshold, pages, expected):
+        plan = _background(threshold).plan_section_shards(_document(pages), "1")
+        assert plan["external_callback"] is expected
+        assert plan["shard_mode"] is False
+
+    def test_a_section_that_will_not_be_sent_does_not_wait(self, world):
+        excluded, done, no_fields = (_document(pages=5) for _ in range(3))
+        excluded.sections[0].excluded = True
+        done.sections[0].extraction_result_uri = "s3://out/doc.pdf/result.json"
+        empty_class = _background(schema={**INVOICE, "properties": {}})
+
+        for service, document in (
+            (_background(), excluded),
+            (_background(), done),
+            (empty_class, no_fields),
+        ):
+            plan = service.plan_section_shards(document, "1")
+            assert not plan.get("external_callback")
+
+    def test_the_threshold_means_nothing_in_the_other_modes(self, world):
+        for mode in ("simple", "advanced"):
+            service = _background(mode=mode)
+            plan = service.plan_section_shards(_document(pages=5), "1")
+            assert not plan.get("external_callback")
+
+
+class TestStartingABackgroundRun:
+    def _start(self, document: Document, service=None, **kwargs: Any) -> None:
+        service = service or _background()
+        service.start_external_run(document, "1", "the-token", 7200, **kwargs)
+
+    def test_the_agent_gets_an_async_request_and_the_token_is_there_first(
+        self, world, monkeypatch
+    ):
+        world.answer = {"status": "accepted"}
+        document = _document(pages=3)
+        key = response_key(document, document.sections[0])
+        tokens_at_the_call = []
+        invoke = world.invoke
+
+        def ask(*args, **kwargs):
+            tokens_at_the_call.append(world.tokens[key].token)
+            return invoke(*args, **kwargs)
+
+        monkeypatch.setattr(
+            "idp_common.extraction.service.invoke_external_extraction", ask
+        )
+        before = time.time()
+        self._start(document, deadline_epoch=before + 880)
+
+        assert tokens_at_the_call == ["the-token"]
+        (call,) = world.calls
+        request = call["request"]
+        assert request["mode"] == "async"
+        assert request["result_uri"] == f"s3://out/{key}"
+        assert request["request_id"] in key
+        deadline = datetime.fromisoformat(request["deadline"]).timestamp()
+        assert deadline == pytest.approx(before + 7200 - 30, abs=5)
+        # The acceptance has to come within the invocation.
+        assert call["read_timeout"] == pytest.approx(850, abs=5)
+        assert world.saved is None
+        assert "ExternalAgentLatency" not in world.metrics
+
+    def test_an_agent_that_fails_at_once_ends_the_section(self, world):
+        world.fail("busy", "no capacity", _usage(50))
+        document = _document(pages=3)
+        with pytest.raises(ExternalExtractionError, match="busy"):
+            self._start(document)
+        assert document.metering[MODEL_KEY]["inputTokens"] == 50
+        assert document.errors == ["Error processing section 1: busy: no capacity"]
+        assert world.metrics["InputTokens"] == [50]
+
+    def test_an_agent_without_background_runs_ends_the_section(self, world):
+        """It answers with the result, and nothing would ever be written."""
+        with pytest.raises(ExternalExtractionError, match="not 'accepted'"):
+            self._start(_document(pages=3))
+
+    def test_a_section_the_plan_did_not_choose_is_an_error(self, world):
+        """A return would leave the workflow waiting for nothing."""
+        with pytest.raises(ValueError, match="in the background"):
+            self._start(_document(pages=1))
+        assert world.calls == []
+        assert world.tokens == {}
+
+    def test_govcloud_refuses_the_mode_before_any_request(self, world, monkeypatch):
+        monkeypatch.setenv("AWS_REGION", "us-gov-west-1")
+        with pytest.raises(ValueError, match="extraction.mode 'external'"):
+            self._start(_document(pages=3))
+        assert world.calls == []
+
+
+class TestReadingABackgroundResponse:
+    def _finish(self, document: Document) -> Document:
+        return _background().process_document_section(
+            document, "1", background_wait_seconds=7200
+        )
+
+    def _requested(self, world, document: Document) -> None:
+        key = response_key(document, document.sections[0])
+        world.store_token(key, "the-token", 7200)
+
+    def test_it_is_treated_as_an_answer_in_the_call(self, world):
+        world.answer["result"].update(total="$1,234.00", ssn="123-45-6789")
+        called = _extract(_document(pages=3))
+        saved_after_a_call = world.saved
+        world.calls.clear()
+
+        document = _document(pages=3)
+        world.write_response(document)
+        self._finish(document)
+
+        assert world.calls == []
+        assert world.saved["inference_result"] == saved_after_a_call["inference_result"]
+        assert set(world.saved["inference_result"]) == {"number", "total", "due"}
+        assert document.metering == called.metering
+        assert document.metering[MODEL_KEY]["inputTokens"] == 100
+        assert world.saved["metadata"]["external_agent"]["runtime_arn"] == RUNTIME_ARN
+
+    def test_the_latency_runs_from_the_request_to_the_response(self, world):
+        document = _document(pages=3)
+        self._requested(world, document)
+        world.write_response(document, minutes=40)
+        self._finish(document)
+        assert world.metrics["ExternalAgentLatency"] == [40 * 60 * 1000]
+        assert world.metrics["InputTokens"] == [100]
+        assert world.saved["metadata"]["extraction_time_seconds"] == 2400
+
+    def test_a_failure_keeps_the_agent_s_words_and_usage(self, world):
+        world.fail("too_hard", "gave up", _usage(50))
+        document = _document(pages=3)
+        world.write_response(document)
+        with pytest.raises(ExternalExtractionError, match="too_hard: gave up"):
+            self._finish(document)
+        assert document.metering[MODEL_KEY]["inputTokens"] == 50
+        assert world.metrics["InputTokens"] == [50]
+        assert world.calls == []
+
+    def test_no_response_is_named_with_the_limit(self, world):
+        with pytest.raises(ExternalExtractionError) as caught:
+            self._finish(_document(pages=3))
+        assert caught.value.code == "no_response"
+        assert "7200 seconds" in str(caught.value)
+        assert world.calls == []
+        assert "ExternalAgentLatency" not in world.metrics
+
+    def test_a_temporary_read_error_is_left_to_the_workflow_s_retry(self, world):
+        document = _document(pages=3)
+        world.write_response(document)
+        world.read_error = ClientError({"Error": {"Code": "SlowDown"}}, "GetObject")
+        with pytest.raises(ClientError) as caught:
+            self._finish(document)
+        assert is_transient_error(caught.value)
+        assert world.calls == []
+
+        world.read_error = None
+        assert self._finish(document).sections[0].extraction_result_uri
+
+    def test_an_object_that_is_not_json_is_refused_without_its_content(self, world):
+        document = _document(pages=3)
+        world.write_response(document)
+        key = response_key(document, document.sections[0])
+        world.stored[key] = (b"SSN 123-45-6789", REQUESTED_AT)
+        with pytest.raises(ExternalExtractionError) as caught:
+            self._finish(document)
+        assert caught.value.code == "invalid_response"
+        assert "123-45-6789" not in str(caught.value)
+
+    @pytest.mark.parametrize(
+        ("overrides", "message"),
+        [({"request_id": "c" * 64}, "another request"), ({"status": "accepted"}, "")],
+    )
+    def test_a_response_that_answers_something_else_is_refused(
+        self, world, overrides, message
+    ):
+        document = _document(pages=3)
+        world.write_response(document, **overrides)
+        with pytest.raises(ExternalExtractionError, match=message) as caught:
+            self._finish(document)
+        assert caught.value.code == "invalid_response"
+
+    def test_a_response_to_an_earlier_run_is_not_read(self, world):
+        earlier = _document(pages=3)
+        world.write_response(earlier)
+        later = _document(pages=3)
+        later.workflow_execution_arn = f"{earlier.workflow_execution_arn}-again"
+        with pytest.raises(ExternalExtractionError, match="no_response"):
+            self._finish(later)

@@ -123,11 +123,12 @@ entries:
     endpoint: states
     type: Interface
     boto3: [stepfunctions]
-    purpose: Starting, inspecting and stopping Step Functions workflows
+    purpose: Starting, inspecting, continuing and stopping Step Functions workflows
     used_by:
       - src/lambda/queue_processor
       - nested/api-resolvers/src/lambda/abort_workflow_resolver
       - lib/idp_common_pkg/idp_common/monitoring
+      - lib/idp_common_pkg/idp_common/utils/task_tokens.py
     template: {parameter: CreateStatesEndpoint, default: true}
     create_script: default
 

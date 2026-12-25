@@ -29,6 +29,14 @@ CONTRACT_VERSION = "1"
 #: ``ExternalExtractionError.code`` when the agent's answer breaks the contract.
 INVALID_RESPONSE = "invalid_response"
 
+#: ``ExternalExtractionError.code`` when a background run wrote nothing.
+NO_RESPONSE = "no_response"
+
+#: Ends the key of every response to an ``async`` request. ``ExternalResultWrittenRule``
+#: in ``patterns/unified/template.yaml`` matches it. It is not ``/result.json``, by which
+#: other features find the results of a document's sections.
+RESPONSE_SUFFIX = ".response.json"
+
 _USAGE_UNITS = (
     "inputTokens",
     "outputTokens",
@@ -89,6 +97,37 @@ def _describe(errors: list[ValidationError]) -> str:
     )
 
 
+def request_id(document: Document, section: Section) -> str:
+    """The ID of a section's request, the same on every retry of one workflow run.
+
+    Raises:
+        ValueError: The document has no ``workflow_execution_arn``.
+    """
+    if not document.workflow_execution_arn:
+        # Hashing an empty ARN would give every such document the same request ID for
+        # its section 1, and an agent that replays stored answers would return one
+        # document's data for another.
+        raise ValueError(
+            f"Document {document.id} has no workflow_execution_arn, so no request ID "
+            "can be made for its external extraction"
+        )
+    return hashlib.sha256(
+        f"{document.workflow_execution_arn}|{section.section_id}".encode()
+    ).hexdigest()
+
+
+def response_key(document: Document, section: Section) -> str:
+    """Where in the output bucket the agent writes its response to an ``async`` request.
+
+    The request ID is in the key, so a response from an earlier run of the document never
+    answers a later one.
+    """
+    return (
+        f"{document.input_key}/sections/{section.section_id}/external/"
+        f"{request_id(document, section)}{RESPONSE_SUFFIX}"
+    )
+
+
 def build_request(
     document: Document,
     section: Section,
@@ -111,19 +150,9 @@ def build_request(
     Raises:
         ValueError: The document or the arguments cannot make a valid request.
     """
-    if not document.workflow_execution_arn:
-        # Hashing an empty ARN would give every such document the same request ID for
-        # its section 1, and an agent that replays stored answers would return one
-        # document's data for another.
-        raise ValueError(
-            f"Document {document.id} has no workflow_execution_arn, so no request ID "
-            "can be made for its external extraction"
-        )
     request: dict[str, Any] = {
         "contract_version": CONTRACT_VERSION,
-        "request_id": hashlib.sha256(
-            f"{document.workflow_execution_arn}|{section.section_id}".encode()
-        ).hexdigest(),
+        "request_id": request_id(document, section),
         "deadline": deadline.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "mode": mode,
         "section": {
@@ -213,3 +242,25 @@ def parse_response(body: bytes | str) -> ExternalResult:
         replayed=response.get("replayed", False),
         latency_ms=response.get("latency_ms"),
     )
+
+
+def parse_answer(
+    body: bytes | str, request_id: str, status: Literal["succeeded", "accepted"]
+) -> ExternalResult:
+    """:func:`parse_response`, for an answer that must be to ``request_id``.
+
+    Raises:
+        ExternalExtractionError: As :func:`parse_response`, and also when the response is
+            to another request or has another status than ``status``.
+    """
+    result = parse_response(body)
+    problem = None
+    if result.request_id != request_id:
+        problem = "the agent answered another request"
+    elif result.status != status:
+        problem = f"the agent answered '{result.status}', not '{status}'"
+    if problem:
+        raise attach_failure_metering(
+            ExternalExtractionError(INVALID_RESPONSE, problem), result.metering
+        )
+    return result

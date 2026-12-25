@@ -4700,7 +4700,9 @@ _COMPONENT_RULES: List[Tuple[re.Pattern, str]] = [
     (re.compile(r"rulevalidation"), "rule-validation"),
     (re.compile(r"ocrfunction"), "ocr"),
     (re.compile(r"classificationfunction"), "classification"),
-    (re.compile(r"extractionfunction"), "extraction"),
+    # The second literal is ``ExternalExtractionCompletionFunction``, cut below the
+    # 24 characters CloudFormation keeps of a logical ID (see the note below).
+    (re.compile(r"extractionfunction|externalextractioncomp"), "extraction"),
     (re.compile(r"assessmentfunction"), "assessment"),
     (re.compile(r"summarizationfunction"), "summarization"),
     (re.compile(r"evaluationfunction"), "evaluation"),

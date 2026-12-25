@@ -112,7 +112,7 @@ The document's error contains one of these:
 | `AccessDeniedException` | AWS refused the call | Check that the runtime is in the stack's account and Region |
 | `ResourceNotFoundException` | The runtime or the endpoint does not exist | Check the ARN and the endpoint's name |
 | `invalid_response` | The answer breaks the contract | Read the field and the rule that the error names, and correct the agent |
-| `the agent did not answer within …` | The agent ran past the deadline | Make the agent stop before the deadline and answer `failed`. For a section that needs longer, use advanced extraction |
+| `the agent did not answer within …` | The agent ran past the deadline | Make the agent stop before the deadline and answer `failed`. For a section that needs longer, [let the agent work in the background](./extract-large-sections.md) |
 | Another code | The agent answered `failed` | Read the agent's message, and its log group `/aws/bedrock-agentcore/runtimes/<runtime-id>-<endpoint>` |
 
 To find the agent's log of one section, search for the request's session ID. It is the SHA-256 of
