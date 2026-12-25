@@ -566,6 +566,12 @@ against real Bedrock and Textract with the CI account's credentials, deploys
 nothing, is `allow_failure: true` and absent from `SHARED_GATES` (footnote ⁶ in
 the same file), and is to be made blocking after a week of green runs.
 
+One thing runs only on GitHub, and it is not a gate either: the **emulator tests**
+(`.github/workflows/emulator-tests.yml`), which run the checkout's templates and handlers
+on AWS's emulator in Docker with scripted model answers. The workflow is path-filtered, so
+its context can never be a required check, and it is absent from `SHARED_GATES`
+(footnote ⁸ in the same file).
+
 ### The advisory AI review runs on both platforms
 
 `ai_mr_review` in `.gitlab-ci.yml` and `ai_pr_review` in
@@ -1302,6 +1308,11 @@ Custom configurations override the selected preset when specified.
 - Tests located in `lib/idp_common_pkg/tests/` and `lib/idp_cli_pkg/tests/`
 - Use pytest markers: `@pytest.mark.unit` and `@pytest.mark.integration`
 - Integration tests require AWS resources
+- After a change to how two or more functions or services work together (an event, a queue,
+  a workflow state, a connection in a template, a value one step writes and another reads),
+  run the emulator tests for that area, and add one if none covers it. They need Docker and
+  no AWS account. [emulator-tests/CLAUDE.md](emulator-tests/CLAUDE.md) has the commands and
+  says where a test goes
 - Fake AWS credentials use AWS's documented placeholder shape: a key ID ends in
   `EXAMPLE` (`AKIAIOSFODNN7EXAMPLE`, `ASIASCOPEDKEYEXAMPLE`), and a file holding
   one quotes no 40-character value without `EXAMPLE` in it — build a SHA fixture
