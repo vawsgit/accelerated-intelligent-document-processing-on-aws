@@ -1,5 +1,5 @@
 Classification:
-  - document: Earnings Statement
+  - document: Net Pay
     answer:
       classification_reason: It is titled Earnings Statement.
       class: Payslip
