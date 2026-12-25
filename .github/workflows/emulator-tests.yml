@@ -56,7 +56,8 @@ jobs:
 
       - name: Remove the external extraction scenarios
         if: ${{ !matrix.external }}
-        run: rm internal/emulator/tests/agents/external_*_test.py
+        working-directory: internal/emulator/tests/agents
+        run: rm -r external_*_test.py data/external_*
 
       - name: Show the commit under test
         run: git log -1 --format='%H %cd %s'
