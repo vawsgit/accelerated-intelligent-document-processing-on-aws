@@ -1,0 +1,34 @@
+# Some fields of the presets bank-statement-sample and fake-w2.
+classes:
+  - $schema: https://json-schema.org/draft/2020-12/schema
+    $id: Bank Statement
+    x-aws-idp-document-type: Bank Statement
+    description: Monthly bank account statement.
+    type: object
+    properties:
+      Account Number:
+        type: string
+        description: The number of the account.
+      Transactions:
+        type: array
+        description: Every transaction, in the order the statement lists them.
+        items:
+          type: object
+          properties:
+            Date: {type: string, format: date, description: Transaction date.}
+            Description: {type: string, description: What was paid for.}
+            Amount: {type: number, description: Negative for withdrawals.}
+  - $schema: https://json-schema.org/draft/2020-12/schema
+    $id: W2
+    x-aws-idp-document-type: W2
+    description: A US wage and tax statement.
+    type: object
+    properties:
+      box_1_wages:
+        type: number
+        description: Box 1, wages, tips and other compensation.
+extraction:
+  external: {long_run_page_threshold: 3}
+  confidence: {mode: "off"}
+summarization: {enabled: false}
+evaluation: {enabled: false}

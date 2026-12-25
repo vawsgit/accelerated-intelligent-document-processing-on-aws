@@ -16,12 +16,15 @@ from the scenario's ``answers.yaml``, by the class and the document of the reque
           usage: [...]
 
 The emulator starts the agent anew for each request, and it can call no AWS service. So it
-prints each request, and :meth:`FakeAgent.requests` reads them from the runtime's log.
+prints each request, and :meth:`FakeAgent.requests` reads them from the runtime's log. It
+accepts an ``async`` request, and the test then writes the response that a real agent
+writes itself, with :meth:`FakeAgent.finish`.
 """
 
 from __future__ import annotations
 
 import hashlib
+import inspect
 import io
 import json
 import time
@@ -30,6 +33,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from .emulator import ACCOUNT_ID
+from .model import MissingAnswer
+from .scenario import WORKFLOW_SECONDS
 from .worker import EXCHANGE
 
 #: The endpoint, which the application's configuration names as the qualifier.
@@ -39,17 +44,11 @@ ROLE = "idp-emulator-agent"
 PREFIX = "request "
 READY_SECONDS = 30
 
-SOURCE = """
-import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
-ANSWERS = json.loads(@ANSWERS@)
-
-
-def answer(request):
-    print("@PREFIX@" + json.dumps(request), flush=True)
+def response_to(request, answers):
+    """The response to ``request`` when the work is done. The agent runs this too."""
     section = request["section"]
-    for entry in ANSWERS:
+    for entry in answers:
         if (
             entry["class"] == section["class_name"]
             and entry["document"] in section["pages"][0]["text_uri"]
@@ -60,6 +59,24 @@ def answer(request):
                 **entry["response"],
             }
     raise LookupError("no answer for " + section["class_name"])
+
+
+SOURCE = """
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+ANSWERS = json.loads(@ANSWERS@)
+
+
+@RESPONSE_TO@
+
+def answer(request):
+    print("@PREFIX@" + json.dumps(request), flush=True)
+    response = response_to(request, ANSWERS)
+    if request["mode"] == "async":
+        kept = ("contract_version", "request_id")
+        response = {"status": "accepted", **{name: response[name] for name in kept}}
+    return response
 
 
 class Agent(BaseHTTPRequestHandler):
@@ -85,6 +102,7 @@ HTTPServer(("0.0.0.0", 8080), Agent).serve_forever()
 class FakeAgent:
     session: Any
     arn: str
+    answers: list[dict[str, Any]]
 
     @property
     def settings(self) -> dict[str, Any]:
@@ -111,6 +129,24 @@ class FakeAgent:
             if event["message"].startswith(PREFIX) and session in event["logStreamName"]
         ]
 
+    def wait_for_request(self, scenario: Any, key: str, section_id: str) -> Any:
+        """The first request for a section of a document that is being processed."""
+        deadline = time.monotonic() + WORKFLOW_SECONDS
+        while time.monotonic() < deadline:
+            execution = scenario.tracking_row(key).get("WorkflowExecutionArn")
+            if execution and (found := self.requests(execution, section_id)):
+                return found[0]
+            if scenario.model.missing:
+                raise MissingAnswer(scenario.model.missing[0])
+            time.sleep(0.5)
+        raise AssertionError(f"the agent was not asked for section {section_id}")
+
+    def finish(self, request: dict[str, Any]) -> None:
+        """End the background run of an ``async`` request: write its response."""
+        bucket, _, key = request["result_uri"].removeprefix("s3://").partition("/")
+        body = json.dumps(response_to(request, self.answers)).encode()
+        self.session.client("s3").put_object(Bucket=bucket, Key=key, Body=body)
+
 
 def invoke(session: Any, arn: str, session_id: str, payload: Any) -> Any:
     """Call the agent with the credentials of ``session``."""
@@ -130,6 +166,7 @@ def deploy(session: Any, name: str, answers: list[dict[str, Any]]) -> FakeAgent:
         # In the source, because the emulator starts the agent without the other files
         # of the archive.
         source = SOURCE.replace("@ANSWERS@", repr(json.dumps(answers)))
+        source = source.replace("@RESPONSE_TO@", inspect.getsource(response_to))
         archive.writestr("main.py", source.replace("@PREFIX@", PREFIX))
     key = f"agents/{name}.zip"
     session.client("s3").put_object(Bucket=EXCHANGE, Key=key, Body=package.getvalue())
@@ -157,7 +194,7 @@ def deploy(session: Any, name: str, answers: list[dict[str, Any]]) -> FakeAgent:
             agentRuntimeId=runtime_id, endpointName=QUALIFIER
         )["status"]
     )
-    return FakeAgent(session, runtime["agentRuntimeArn"])
+    return FakeAgent(session, runtime["agentRuntimeArn"], answers)
 
 
 def _wait_until_ready(status: Any) -> None:

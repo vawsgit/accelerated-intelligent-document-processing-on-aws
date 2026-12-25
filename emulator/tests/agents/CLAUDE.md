@@ -20,6 +20,13 @@ emulator's AgentCore Runtime:
   `harness/agent.py` describes that file.
 - Pass its settings to the profile: `scenario.install_profile(external_agent.settings)`.
 - Read what it was asked with `external_agent.requests(execution_arn, section_id)`.
+- For a section it extracts in the background, wait with
+  `external_agent.wait_for_request(scenario, key, section_id)`. Then write its response with
+  `external_agent.finish(request)`, because the fake agent cannot reach Amazon S3.
+
+The emulator does not wait for a task token inside a Map, so `harness/waits.py` gives each
+such step a workflow of its own. An error in that step reaches the Map as
+`States.TaskFailed`, so test its `Catch` in the application's unit tests.
 
 When nobody sends the token, the emulator ends the workflow as `FAILED` with the error
 `States.Timeout`. Assert the error, not the status.

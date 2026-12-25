@@ -1,0 +1,75 @@
+Classification:
+  - document: Earnings Statement
+    answer:
+      classification_reason: It is titled Earnings Statement.
+      class: Payslip
+      document_boundary: start
+      candidates: [{class: Payslip, probability: 0.98}]
+  - document: Account Number
+    answer:
+      classification_reason: It names an account and its holder.
+      class: Bank-Statement
+      document_boundary: start
+      candidates: [{class: Bank-Statement, probability: 0.98}]
+  - document: Account value
+    answer:
+      classification_reason: It goes on with the account.
+      class: Bank-Statement
+      document_boundary: continue
+      candidates: [{class: Bank-Statement, probability: 0.98}]
+  - document: Amount paid
+    answer:
+      classification_reason: It goes on with the account.
+      class: Bank-Statement
+      document_boundary: continue
+      candidates: [{class: Bank-Statement, probability: 0.98}]
+  - document: Policy Number
+    answer:
+      classification_reason: It names the policy that is applied for.
+      class: Homeowners-Insurance-Application
+      document_boundary: start
+      candidates: [{class: Homeowners-Insurance-Application, probability: 0.98}]
+  - document: Second applicant
+    answer:
+      classification_reason: It goes on with the applicants.
+      class: Homeowners-Insurance-Application
+      document_boundary: continue
+      candidates: [{class: Homeowners-Insurance-Application, probability: 0.98}]
+# There is no answer for Extraction: in external mode that step asks no model.
+Agent:
+  - class: Payslip
+    document: lending_package
+    response:
+      status: succeeded
+      result: {PayDate: 7/25/2008, CurrentNetPay: 291.9}
+      usage:
+        - model_id: us.anthropic.claude-sonnet-5
+          inputTokens: 100
+          outputTokens: 10
+          totalTokens: 110
+          cacheReadInputTokens: 0
+          cacheWriteInputTokens: 0
+  - class: Bank-Statement
+    document: lending_package
+    response:
+      status: succeeded
+      result: {account_holder_name: Jane Doe, account_number: 333 008755555}
+      usage:
+        - model_id: us.anthropic.claude-sonnet-5
+          inputTokens: 100
+          outputTokens: 10
+          totalTokens: 110
+          cacheReadInputTokens: 0
+          cacheWriteInputTokens: 0
+  - class: Homeowners-Insurance-Application
+    document: lending_package
+    response:
+      status: succeeded
+      result: {Policy Number: "123456", Expiration Date: 10/9/2010}
+      usage:
+        - model_id: us.anthropic.claude-sonnet-5
+          inputTokens: 100
+          outputTokens: 10
+          totalTokens: 110
+          cacheReadInputTokens: 0
+          cacheWriteInputTokens: 0

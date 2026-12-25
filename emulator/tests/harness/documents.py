@@ -4,7 +4,8 @@
 
 The emulator's Textract reads the rendered page itself. It accepts at most eight million
 pixels, which a letter page at the pipeline's 300 dots per inch exceeds, and it refuses a
-dense scan. In this font it mistakes only the letters of :data:`MISREAD`.
+dense scan. In this font it mistakes only the letters of :data:`MISREAD`, and now and then a
+whole line, such as ``Your account valuation``. So match an answer by a line it reads.
 """
 
 from __future__ import annotations

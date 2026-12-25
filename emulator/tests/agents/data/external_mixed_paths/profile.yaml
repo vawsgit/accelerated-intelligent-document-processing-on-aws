@@ -1,0 +1,31 @@
+# Some fields of three classes of the preset lending-package-sample.
+classes:
+  - $schema: https://json-schema.org/draft/2020-12/schema
+    $id: Payslip
+    x-aws-idp-document-type: Payslip
+    description: An employee wage statement for one pay period.
+    type: object
+    properties:
+      PayDate: {type: string, description: The day the pay is paid.}
+      CurrentNetPay: {type: number, description: Pay after deductions.}
+  - $schema: https://json-schema.org/draft/2020-12/schema
+    $id: Bank-Statement
+    x-aws-idp-document-type: Bank-Statement
+    description: A bank's list of an account's balances and activity.
+    type: object
+    properties:
+      account_holder_name: {type: string, description: Whose account it is.}
+      account_number: {type: string, description: The number of the account.}
+  - $schema: https://json-schema.org/draft/2020-12/schema
+    $id: Homeowners-Insurance-Application
+    x-aws-idp-document-type: Homeowners-Insurance-Application
+    description: An application for homeowners insurance.
+    type: object
+    properties:
+      Policy Number: {type: string, description: The number of the policy.}
+      Expiration Date: {type: string, description: The last day of the policy.}
+extraction:
+  external: {long_run_page_threshold: 3}
+  confidence: {mode: "off"}
+summarization: {enabled: false}
+evaluation: {enabled: false}

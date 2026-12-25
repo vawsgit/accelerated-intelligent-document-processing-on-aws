@@ -1,0 +1,16 @@
+Bank Statement
+Page 1 of 5
+Account 1090001004290
+Holder ALEJANDRO ROSALEZ
+---
+Page 2 of 5
+2/6/2020 Food Purchase 1194089245 -171
+---
+Page 3 of 5
+7/28/2020 Transport 5004776995 -150
+---
+Page 4 of 5
+4/1/2020 Transport 3020941883 -238
+---
+Page 5 of 5
+2/2/2020 Food Purchase 6694508417 -82

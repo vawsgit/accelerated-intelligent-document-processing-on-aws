@@ -1,0 +1,53 @@
+Classification:
+  # First, because the prompt holds "of 5" too.
+  - document: April Hensley
+    answer:
+      classification_reason: It is titled Form W-2.
+      class: W2
+      document_boundary: start
+      candidates: [{class: W2, probability: 0.98}]
+  - document: Page 1 of 5
+    answer:
+      classification_reason: It names an account and its holder.
+      class: Bank Statement
+      document_boundary: start
+      candidates: [{class: Bank Statement, probability: 0.98}]
+  - document: of 5
+    answer:
+      classification_reason: It goes on with the list of transactions.
+      class: Bank Statement
+      document_boundary: continue
+      candidates: [{class: Bank Statement, probability: 0.97}]
+# There is no answer for Extraction: in external mode that step asks no model.
+Agent:
+  - class: Bank Statement
+    document: bank_statement
+    response:
+      status: succeeded
+      result:
+        Account Number: "1090001004290"
+        Transactions:
+          # The text amount and the date with slashes are repaired by the pipeline.
+          - {Date: "2020-02-06", Description: Food Purchase, Amount: "-171.00"}
+          - {Date: "7/28/2020", Description: Transport, Amount: -150}
+          - {Date: "2020-04-01", Description: Transport, Amount: -238}
+          - {Date: "2020-02-02", Description: Food Purchase, Amount: -82}
+      usage:
+        - model_id: us.anthropic.claude-sonnet-5
+          inputTokens: 4000
+          outputTokens: 300
+          totalTokens: 4300
+          cacheReadInputTokens: 0
+          cacheWriteInputTokens: 0
+  - class: W2
+    document: w2
+    response:
+      status: succeeded
+      result: {box_1_wages: 55151.93}
+      usage:
+        - model_id: us.anthropic.claude-sonnet-5
+          inputTokens: 100
+          outputTokens: 10
+          totalTokens: 110
+          cacheReadInputTokens: 0
+          cacheWriteInputTokens: 0

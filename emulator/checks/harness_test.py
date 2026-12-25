@@ -26,7 +26,7 @@ EMULATOR = Path(__file__).resolve().parents[1]
 EMULATOR_TESTS = EMULATOR / "tests"
 sys.path.insert(0, str(EMULATOR_TESTS))
 
-from harness import conditions, documents, emulator, stack, verdict  # noqa: E402
+from harness import conditions, documents, emulator, stack, verdict, waits  # noqa: E402
 from harness.model import FakeModel, MissingAnswer  # noqa: E402
 from harness.no_aws import RefusingProxy  # noqa: E402
 from harness.templates import (  # noqa: E402
@@ -106,6 +106,43 @@ def test_every_change_is_listed_for_the_verdict(substituted: Substituted):
         assert f"{member}: " in listed
     for logical_id in ("UpgradeNeutraliser", "DocumentProcessingStateMachine"):
         assert f"#{logical_id}: " in listed, logical_id
+
+
+def test_a_wait_for_a_token_leaves_a_map_with_all_it_needs():
+    state = {
+        "Type": "Task",
+        "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+        "Parameters": {"Payload": {"token.$": "$$.Task.Token"}},
+        "Retry": [{"ErrorEquals": ["Busy"]}],
+        "ResultPath": "$.waited",
+        "Next": "Read",
+    }
+    each = {"StartAt": "Ask", "States": {"Ask": {**state, "TimeoutSeconds": "LIMIT"}}}
+    outside = {"Outside": {**state, "Next": "Each"}}
+    definition = {
+        "StartAt": "Outside",
+        "States": {**outside, "Each": {"Type": "Map", "Iterator": each, "End": True}},
+    }
+    # As a workflow file has it: a number the deployment fills in.
+    text = json.dumps(definition).replace('"LIMIT"', "${Limit}")
+
+    changed, moved = waits.move_out(text)
+
+    assert '"TimeoutSeconds": ${Limit}' in moved["Ask"]
+    own = json.loads(moved["Ask"].replace("${Limit}", "60"))["States"]["Ask"]
+    assert own["Parameters"] == state["Parameters"]
+    assert own["Retry"] == state["Retry"]
+    assert own["End"] is True
+    states = json.loads(changed)["States"]
+    assert states["Outside"] == outside["Outside"]
+    asks = states["Each"]["Iterator"]["States"]["Ask"]
+    assert asks["Resource"].endswith(":states:startExecution.sync:2")
+    assert (asks["ResultPath"], asks["Next"]) == ("$.waited", "Read")
+
+
+def test_a_workflow_without_such_a_wait_is_left_as_it_is():
+    text = '{"StartAt": "One", "States": {"One": {"Type": "Pass", "End": true}}}'
+    assert waits.move_out(text) == (text, {})
 
 
 def test_a_condition_is_resolved_as_the_parameters_deploy_it():

@@ -36,7 +36,7 @@ from idp_tf.expand import expand  # noqa: E402
 
 from idp_sdk._core import image_bootstrap_inline, image_publish  # noqa: E402
 
-from . import conditions  # noqa: E402
+from . import conditions, waits  # noqa: E402
 
 PUBLIC_PREFIX = "idp"
 #: As a publish has it: the grants on artifacts need the version in the key.
@@ -79,6 +79,8 @@ class Substituted:
     functions: dict[str, Function] = field(default_factory=dict)
     #: What the templates name besides code, by the S3 key it is uploaded to.
     files: dict[str, bytes] = field(default_factory=dict)
+    #: By template and workflow: the S3 key of each state's own (``harness/waits.py``).
+    moved: dict[tuple[str, str], dict[str, str]] = field(default_factory=dict)
     substitutions: list[str] = field(default_factory=list)
 
 
@@ -252,17 +254,16 @@ def _work_around(body: dict[str, Any]) -> str | None:
     return None
 
 
-def _with_first_wait(definition: Path) -> bytes:
-    """The workflow in ``definition``, with a wait of one second before its first state.
+def _with_first_wait(text: str) -> bytes:
+    """The workflow in ``text``, with a wait of one second before its first state.
 
     Without it a caller of StartExecution is held until the workflow ends, so one queue
     message holds back the next as the workflow limit should.
     """
     # Not parsed, because a definition has ${ } where a number goes.
-    text = definition.read_text()
     first = re.search(r'"StartAt":\s*"([^"]+)"', text)
     states = re.search(r'"States":\s*\{', text)
-    assert first and states and first.end() < states.start(), definition
+    assert first and states and first.end() < states.start(), text[:200]
     wait = json.dumps({"Type": "Wait", "Seconds": 1, "Next": first[1]})
     return (
         text[: first.start()]
@@ -344,7 +345,16 @@ def _substitute_one(
         ):
             definition = (directory / properties["DefinitionUri"]).resolve()
             key = f"{ARTIFACT_PREFIX}/files/{definition.relative_to(REPO)}"
-            out.files[key] = _with_first_wait(definition)
+            text, moved = waits.move_out(definition.read_text())
+            out.files[key] = _with_first_wait(text)
+            for state, its_own in moved.items():
+                its_key = f"{key}.{state}.json"
+                out.files[its_key] = its_own.encode()
+                out.moved.setdefault((template, logical_id), {})[state] = its_key
+                out.substitutions.append(
+                    f"{template}#{logical_id}: {state} waits in a workflow of its own, "
+                    "because the emulator does not wait for a task token inside a Map"
+                )
             properties["DefinitionUri"] = {"Bucket": bucket, "Key": key}
             out.substitutions.append(
                 f"{template}#{logical_id}: waits a second first, because the emulator "
@@ -375,7 +385,11 @@ def substitute(
     for template, document in out.templates.items():
         # The emulator has a SAM transform of its own, which leaves out some of the
         # grants AWS's makes. This is AWS's, as a library.
-        out.templates[template] = _for_emulator(template, expand(document), out)
+        expanded = expand(document)
+        for (owner, workflow), moved in out.moved.items():
+            if owner == template:
+                waits.add_workflows(expanded["Resources"], workflow, moved)
+        out.templates[template] = _for_emulator(template, expanded, out)
     return out
 
 
