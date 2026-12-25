@@ -87,6 +87,9 @@ PRUNE_DIR_MARKERS = (
     # registered suite -- so each copy root is named.
     "/idp-data-generator/idp_common_pkg/",
     "/idp-data-generator/bootstrap-processor/idp_common_pkg/",
+    # The packages of the sample agent's zip file, where its README downloads them.
+    # Gitignored, so CI never sees them.
+    "/samples/agentcore-extraction-agent/build/",
     # Agent worktrees: `git worktree` checkouts of this same repo, created under
     # .claude/worktrees/ when work is delegated to a subagent. Every test file in
     # the repo therefore appears once per live worktree, so without this the guard
@@ -210,6 +213,8 @@ RUN_ROOTS = [
     "nested/api-resolvers/src/lambda/reprocess_document_resolver",
     "nested/api-resolvers/src/lambda/upload_resolver",
     "nested/bedrockkb/src/start_ingestion_job_custom_resource",
+    # The sample external extraction agent, checked against the contract's schemas.
+    "samples/agentcore-extraction-agent/tests",
     "samples/lambda-hook-inference/GENAIIDP-cohere-parse-hook",
     "samples/lambda-hook-inference/GENAIIDP-mistral-ocr-hook",
     # Registered rather than quarantined: it was excluded on the stated ground

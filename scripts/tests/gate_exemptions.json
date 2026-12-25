@@ -3428,6 +3428,17 @@
       "ratchet": "count-pinned",
       "ratchetEvidence": "scripts/tests/test_session_keyed_storage.py"
     },
+    "scripts/tests/test_strands_agents_hook_only.py::EXEMPT_CUSTOMER_AGENTS": {
+      "kind": "exemption",
+      "memberKind": "the (file, function) that builds one Strands agent and its model",
+      "turnsOff": "test_strands_agents_hook_only.py's requirement that an agent take its model from a builder that is refused, or sent to the hook, under a hook-only profile, for the one listed construction",
+      "premise": [
+        "JUDGEMENT"
+      ],
+      "reason": "The one member is the sample external extraction agent. A customer deploys it to their own AgentCore runtime, and the accelerator only sends it requests, so no profile can refuse or route its model calls; docs/external-extraction/configuration.md says so for every external agent under a hook-only profile, and the sample's README repeats it. Who runs a file is a fact about its deployment, which no predicate in gate_premises.py computes. What is computable is checked for each member: it lies under samples/, it does not import idp_common, and it still builds an agent and a model, so a member that joins the accelerator or disappears fails.",
+      "ratchet": "staleness",
+      "ratchetEvidence": "scripts/tests/test_strands_agents_hook_only.py"
+    },
     "src/ui/src/components/common/__tests__/markdown-surfaces-allowlist.json::markdown-surfaces-allowlist.json": {
       "kind": "exemption",
       "memberKind": "a UI source file, with the one capability it is allowed and its pinned count of sites",

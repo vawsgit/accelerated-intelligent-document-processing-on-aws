@@ -1,0 +1,180 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Sample external extraction agent for the GenAI IDP accelerator, on Amazon Bedrock
+  AgentCore Runtime. See README.md.
+
+Parameters:
+  AgentName:
+    Type: String
+    Default: extraction_sample
+    AllowedPattern: "^[a-zA-Z0-9_]{1,39}$"
+    ConstraintDescription: Up to 39 letters, digits and underscores.
+    Description: >
+      Name of this copy of the agent. The runtime is named GENAIIDP_<AgentName>, because
+      the accelerator has permission to call only runtimes whose name starts so.
+  CodeBucket:
+    Type: String
+    Description: Name of the private S3 bucket that holds the agent's zip file.
+  CodeKey:
+    Type: String
+    Description: >
+      Key of the agent's zip file. Use a new key for every change of the code, because
+      CloudFormation does not notice a new file under the same key.
+  OutputBucketName:
+    Type: String
+    Description: >
+      The accelerator stack's output S3OutputBucketName. The agent reads pages from this
+      bucket, and writes the responses of background runs to it.
+  CustomerManagedEncryptionKeyArn:
+    Type: String
+    Default: ""
+    Description: >
+      The accelerator stack's output of the same name. The agent needs it to use the
+      output bucket, and its logs are encrypted with it. Leave it empty if the bucket is
+      not encrypted with a customer managed key.
+  ModelId:
+    Type: String
+    Default: us.anthropic.claude-sonnet-5
+    AllowedPattern: "^[a-z-]+\\.[a-z0-9-]+\\..+$"
+    ConstraintDescription: >
+      An inference profile ID, such as us.anthropic.claude-sonnet-5.
+    Description: >
+      ID of the Amazon Bedrock inference profile that the agent calls, such as
+      us.anthropic.claude-sonnet-5.
+  MaxOutputTokens:
+    Type: Number
+    Default: 32000
+    MinValue: 1
+    Description: >
+      Longest answer of the model, in tokens. All fields of a section must fit into it. A
+      model refuses a number above its own limit.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues:
+      [1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1827, 3653]
+    Description: Days to keep the agent's logs.
+
+Conditions:
+  HasEncryptionKey: !Not [!Equals [!Ref CustomerManagedEncryptionKeyArn, ""]]
+
+Resources:
+  AgentRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "bedrock-agentcore.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*"
+      Policies:
+        - PolicyName: ExtractionAgent
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadPages
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${OutputBucketName}/*/pages/*"
+              - Sid: WriteOwnResponses
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${OutputBucketName}/*/sections/*/external/*.response.json"
+              - !If
+                - HasEncryptionKey
+                - Sid: UseBucketKeyThroughS3
+                  Effect: Allow
+                  Action:
+                    - kms:Decrypt
+                    - kms:GenerateDataKey
+                  Resource: !Ref CustomerManagedEncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub "s3.${AWS::Region}.${AWS::URLSuffix}"
+                - !Ref AWS::NoValue
+              - Sid: CallTheProfile
+                Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}"
+              # A profile sends a request to its model in one of several Regions.
+              - Sid: CallModelsThroughTheProfile
+                Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
+                Condition:
+                  StringEquals:
+                    bedrock:InferenceProfileArn: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}"
+              - Sid: WriteOwnLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/GENAIIDP_${AgentName}-*"
+
+  AgentRuntime:
+    Type: AWS::BedrockAgentCore::Runtime
+    Properties:
+      AgentRuntimeName: !Sub "GENAIIDP_${AgentName}"
+      Description: Sample external extraction agent for the GenAI IDP accelerator
+      RoleArn: !GetAtt AgentRole.Arn
+      # The agent can reach the internet. Nobody can call it without AWS permission.
+      NetworkConfiguration:
+        NetworkMode: PUBLIC
+      AgentRuntimeArtifact:
+        CodeConfiguration:
+          Code:
+            S3:
+              Bucket: !Ref CodeBucket
+              Prefix: !Ref CodeKey
+          EntryPoint: [app.py]
+          Runtime: PYTHON_3_12
+      EnvironmentVariables:
+        OUTPUT_BUCKET: !Ref OutputBucketName
+        MODEL_ID: !Ref ModelId
+        MAX_OUTPUT_TOKENS: !Ref MaxOutputTokens
+        AWS_DEFAULT_REGION: !Ref AWS::Region
+
+  # AgentCore writes to the group with this name. It is created here so that logs expire.
+  AgentLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/bedrock-agentcore/runtimes/${AgentRuntime.AgentRuntimeId}-v1"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !If
+        - HasEncryptionKey
+        - !Ref CustomerManagedEncryptionKeyArn
+        - !Ref AWS::NoValue
+
+  # Follows the runtime's newest version with every stack update.
+  AgentEndpoint:
+    Type: AWS::BedrockAgentCore::RuntimeEndpoint
+    DependsOn: AgentLogGroup
+    Properties:
+      Name: v1
+      AgentRuntimeId: !GetAtt AgentRuntime.AgentRuntimeId
+      AgentRuntimeVersion: !GetAtt AgentRuntime.AgentRuntimeVersion
+
+Outputs:
+  AgentRuntimeArn:
+    Description: Set this as extraction.external.runtime_arn in the configuration profile
+    Value: !GetAtt AgentRuntime.AgentRuntimeArn
+  EndpointName:
+    Description: Set this as extraction.external.qualifier in the configuration profile
+    Value: v1
+  AgentRoleArn:
+    Description: Add this role to the policy of an encryption key that you supplied
+    Value: !GetAtt AgentRole.Arn

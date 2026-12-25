@@ -1,0 +1,4 @@
+# The packages in the agent's zip file. AgentCore installs nothing itself.
+bedrock-agentcore==1.30.0
+strands-agents==1.48.0
+boto3==1.44.22

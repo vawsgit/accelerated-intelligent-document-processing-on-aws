@@ -41,6 +41,8 @@ What this does not establish, so a green run is not over-read:
 * Every tracked ``.py`` file is scanned except tests (a ``tests`` directory,
   ``test_*.py``, ``conftest.py``), which build fake agents on purpose. Notebooks
   are not scanned; none is deployed.
+* A sample agent that a customer deploys beside a stack
+  (:data:`EXEMPT_CUSTOMER_AGENTS`) is outside both properties: no profile reaches it.
 * Strands' own internals are not scanned: an agent that builds a summarization
   sub-agent with its own default model would not be seen. The summarizing
   manager this tree uses refuses a ``summarization_agent`` and reuses the
@@ -87,6 +89,18 @@ MODEL_BUILDERS: dict[tuple[str, str], str] = {
 MODEL_FACTORIES = frozenset(
     {"create_strands_bedrock_model", "_lambda_hook_agent_model"}
 )
+
+#: Agents that a customer runs outside the accelerator, keyed like
+#: :data:`MODEL_BUILDERS`, each with why no profile routes its model calls. The
+#: accelerator does not run this code, so it can neither refuse it nor send its turns
+#: to the hook. ``test_an_exempt_agent_is_a_customers_own`` checks both directions.
+EXEMPT_CUSTOMER_AGENTS: dict[tuple[str, str], str] = {
+    ("samples/agentcore-extraction-agent/agent/extract.py", "Extraction.__init__"): (
+        "a sample external extraction agent, which runs in the customer's own AgentCore "
+        "runtime. A hook-only profile may name such an agent, and does not control its "
+        "model calls (docs/external-extraction/configuration.md, Hook-only profiles)"
+    ),
+}
 
 
 def _is_test_file(path: str) -> bool:
@@ -664,7 +678,7 @@ def _unbuilt(scan: _Scanner) -> list[str]:
     return sorted(
         f"{p}:{line} ({q})"
         for p, q, line in scan.model_sites
-        if (p, q) not in MODEL_BUILDERS
+        if (p, q) not in MODEL_BUILDERS and (p, q) not in EXEMPT_CUSTOMER_AGENTS
     )
 
 
@@ -672,7 +686,7 @@ def _untraced(scan: _Scanner) -> list[str]:
     return sorted(
         f"{s.path}:{s.line} ({s.qualname}): {s.problem}"
         for s in scan.agent_sites
-        if s.sources is None
+        if s.sources is None and (s.path, s.qualname) not in EXEMPT_CUSTOMER_AGENTS
     )
 
 
@@ -702,6 +716,20 @@ def test_no_builder_is_stale():
     found = {(p, q) for p, q, _ in tree_scan().model_sites}
     stale = sorted(f"{p}::{q}" for p, q in MODEL_BUILDERS if (p, q) not in found)
     assert not stale, f"listed in MODEL_BUILDERS but no model is built there: {stale}"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("site", EXEMPT_CUSTOMER_AGENTS, ids="::".join)
+def test_an_exempt_agent_is_a_customers_own(site):
+    scan = tree_scan()
+    found = {(p, q) for p, q, _ in scan.model_sites}
+    found &= {(s.path, s.qualname) for s in scan.agent_sites}
+    assert site in found, f"stale: no Strands agent and model are built at {site}"
+    path = site[0]
+    assert path.startswith("samples/"), f"{path} is code of the accelerator"
+    [module] = [m for m in scan.modules if m.path == path]
+    own = {name.split(".")[0] for name in module.aliases.values()}
+    assert "idp_common" not in own, f"{path} runs the accelerator's library"
 
 
 @pytest.mark.unit
@@ -1075,7 +1103,8 @@ def test_every_agent_in_the_tree_is_hook_routed_or_refused():
     wrong = sorted(
         f"{s.path}:{s.line} ({s.qualname}) -> {s.sources}"
         for s in tree_scan().agent_sites
-        if s.sources is None or not set(s.sources) <= probed
+        if (s.path, s.qualname) not in EXEMPT_CUSTOMER_AGENTS
+        and (s.sources is None or not set(s.sources) <= probed)
     )
     assert not wrong, wrong
 
