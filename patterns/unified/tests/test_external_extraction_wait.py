@@ -17,7 +17,7 @@ WAIT = "ExternalExtractionWaitStep"
 
 @pytest.fixture(scope="module")
 def states() -> dict[str, Any]:
-    return load_definition()["States"]["ProcessSections"]["Iterator"]["States"]
+    return load_definition()["States"]["ProcessSections"]["ItemProcessor"]["States"]
 
 
 def _next(choice: dict[str, Any], plan: dict[str, Any]) -> str:

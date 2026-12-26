@@ -460,8 +460,8 @@ def test_the_threshold_keeps_the_inline_branch_inside_both_limits():
     """The derivation of the threshold, from the two limits an INLINE Map spends.
 
     **History.** One INLINE iteration writes its start and end plus its longest path,
-    and every retrier on that path is taken to be exhausted: about 290 events for an
-    extraction section and about 50 for a rule-validation section, against about 48
+    and every retrier on that path is taken to be exhausted: about 330 events for an
+    extraction section and about 50 for a rule-validation section, against about 49
     and 9 when nothing retries. Both Maps run in one execution, beside every other
     state of it, which is also counted with every retrier exhausted and every
     exclusive branch included.
@@ -474,7 +474,7 @@ def test_the_threshold_keeps_the_inline_branch_inside_both_limits():
     dispatchers' invoke envelopes.
 
     The threshold is a round count both bounds admit. The history bound comes out at
-    about 69 sections and the payload bound at about 31; ``docs/configuration.md``
+    about 61 sections and the payload bound at about 31; ``docs/configuration.md``
     states the same figures and assumptions.
     """
     for name in sorted(set(PAIRS) | set(TWINS.values())):

@@ -114,6 +114,10 @@ Two other limits apply:
      --query "events[?stateEnteredEventDetails.name=='ExternalExtractionWaitStep'].timestamp"
    ```
 
+   A document of more than 30 sections runs each section as a child execution. For one of those,
+   open the Map Run of `ProcessSectionsDistributed` in the Step Functions console. Then use the
+   section's child execution ARN, and the state name `ChildExternalExtractionWaitStep`.
+
 3. When the agent has finished, list its response:
 
    ```bash

@@ -1554,6 +1554,8 @@ in flight.
 
 In external mode, `ExternalExtractionWaitStep` waits in the same way for an agent that
 [extracts a large section in the background](./external-extraction/extract-large-sections.md).
+In a document of more than 30 sections, the state is `ChildExternalExtractionWaitStep`, in the
+section's child execution.
 The return path is response object in the output bucket → EventBridge
 (`ExternalResultWrittenRule`) → `ExternalExtractionCompletionFunction` →
 `SendTaskSuccess`. The parameter bounds the wait (default **7200**, i.e. 2 hours), and
