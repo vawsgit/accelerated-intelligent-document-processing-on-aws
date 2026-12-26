@@ -6,6 +6,7 @@ This directory contains utility scripts for building, testing, deploying, and op
 
 ```
 scripts/
+├── aws-emulator/        # Optional local end-to-end tests on AWS's emulator, with no AWS account
 ├── setup/               # Development environment setup scripts
 ├── srt/                 # SRT (Sample Security Review Tool) integration
 ├── sdlc/                # SDLC CI/CD scripts and infrastructure
@@ -15,6 +16,11 @@ scripts/
 ```
 
 ## Subdirectories
+
+### `aws-emulator/` - Local End-to-End Tests on AWS's Emulator
+An optional tool that deploys this checkout's templates to AWS's emulator in Docker and runs
+documents through the real workflow and handlers. No CI job runs it. See
+[aws-emulator/README.md](aws-emulator/README.md).
 
 ### `setup/` - Development Environment Setup
 Setup scripts for different operating systems. See [setup/README.md](setup/README.md).
