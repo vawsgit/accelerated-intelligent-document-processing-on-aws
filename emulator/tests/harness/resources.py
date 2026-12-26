@@ -9,6 +9,7 @@ completed stack alone proves nothing.
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -264,9 +265,15 @@ NOT_READ = {
 def missing(session: Any) -> list[str]:
     """What the stack says it has and its service does not, one line each."""
     clients: dict[str, Any] = {}
+    # The readers run in threads, and creating two clients from one session at the same
+    # time is not safe.
+    creating = threading.Lock()
 
     def client(service: str) -> Any:
-        return clients.setdefault(service, session.client(service))
+        with creating:
+            if service not in clients:
+                clients[service] = session.client(service)
+            return clients[service]
 
     def read(resource: Resource) -> str | None:
         if resource.kind in NOT_READ or resource.kind.startswith("Custom::"):
@@ -280,8 +287,5 @@ def missing(session: Any) -> list[str]:
             return f"{resource}: {type(error).__name__}: {error}"
         return None
 
-    resources = declared(session)
-    for service in ("lambda", "logs", "iam"):
-        client(service)
     with ThreadPoolExecutor(8) as pool:
-        return [line for line in pool.map(read, resources) if line]
+        return [line for line in pool.map(read, declared(session)) if line]

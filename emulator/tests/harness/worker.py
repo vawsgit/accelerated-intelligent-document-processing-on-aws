@@ -95,6 +95,11 @@ class Worker:
         """
         self._to_fail[member] = {"type": error, "error": message}
 
+    def unused_failures(self) -> list[str]:
+        """Take back what :meth:`fail_next` left; returns the functions it was for."""
+        unused, self._to_fail = list(self._to_fail), {}
+        return unused
+
     def start(self) -> None:
         # The emulator evaluates IAM, and the functions' roles do not name the
         # exchange, so the exchange admits this account's principals itself.

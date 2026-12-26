@@ -23,6 +23,9 @@ from idp_sdk._core.publish import IDPPublisher  # noqa: E402  isort: skip
 STACK = "idp-emulator"
 ADMIN_EMAIL = "admin@example.com"
 ARTIFACT_BUCKET = "idp-emulator-artifacts"
+#: Creating the stack takes about 80 s on a laptop and under 4 minutes on a GitHub
+#: runner, so one that takes this long has stopped making progress.
+CREATE_SECONDS = 600
 PARAMETERS = {
     "AdminEmail": ADMIN_EMAIL,
     "LogLevel": "INFO",
@@ -123,8 +126,8 @@ def upload(session: Any, objects: dict[str, bytes]) -> None:
         s3.put_object(Bucket=ARTIFACT_BUCKET, Key=key, Body=body)
 
 
-def create(session: Any) -> None:
-    """Create the root stack and wait for it."""
+def create(session: Any, limit: float = CREATE_SECONDS) -> None:
+    """Create the root stack and wait for it, for at most ``limit`` seconds."""
     cloudformation = session.client("cloudformation")
     key = templates.template_key("template.yaml")
     cloudformation.create_stack(
@@ -145,7 +148,8 @@ def create(session: Any) -> None:
         DisableValidation=True,
     )
     status = "CREATE_IN_PROGRESS"
-    while status == "CREATE_IN_PROGRESS":
+    deadline = time.monotonic() + limit
+    while status == "CREATE_IN_PROGRESS" and time.monotonic() < deadline:
         time.sleep(0.25)
         reply = cloudformation.describe_stacks(StackName=STACK)
         status = reply["Stacks"][0]["StackStatus"]
@@ -155,7 +159,10 @@ def create(session: Any) -> None:
             f"{event.get('ResourceStatusReason', '')}"
             for event in failed_events(session)
         )
-        raise DeployError(f"the stack ended {status}:\n{failures}")
+        ended = f"the stack ended {status}"
+        if status == "CREATE_IN_PROGRESS":
+            ended = f"the stack was still {status} after {limit:g} s"
+        raise DeployError(f"{ended}:\n{failures or '  no resource has failed'}")
 
 
 def stacks(session: Any) -> list[str]:

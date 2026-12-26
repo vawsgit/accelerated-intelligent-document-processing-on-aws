@@ -100,6 +100,14 @@ def only_the_emulator_is_called(deployment: Deployment) -> Iterator[None]:
     assert not escaped, f"calls to hosts other than the emulator: {escaped}"
 
 
+@pytest.fixture(autouse=True)
+def no_failure_is_left(deployment: Deployment) -> Iterator[None]:
+    """Fail a test whose ``fail_next`` nothing used, and keep it from the next test."""
+    yield
+    unused = deployment.worker.unused_failures()
+    assert not unused, f"told to fail, and nothing called: {', '.join(unused)}"
+
+
 @pytest.fixture
 def scenario(
     request: pytest.FixtureRequest, deployment: Deployment

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import boto3
@@ -26,7 +27,15 @@ EMULATOR = Path(__file__).resolve().parents[1]
 EMULATOR_TESTS = EMULATOR / "tests"
 sys.path.insert(0, str(EMULATOR_TESTS))
 
-from harness import conditions, documents, emulator, stack, verdict, waits  # noqa: E402
+from harness import (  # noqa: E402
+    conditions,
+    documents,
+    emulator,
+    resources,
+    stack,
+    verdict,
+    waits,
+)
 from harness.model import FakeModel, MissingAnswer  # noqa: E402
 from harness.no_aws import RefusingProxy  # noqa: E402
 from harness.templates import (  # noqa: E402
@@ -191,6 +200,60 @@ def test_a_condition_is_resolved_as_the_parameters_deploy_it():
     assert set(in_vpc["Outputs"]) == {"Address"}
 
 
+# --- the deployment ------------------------------------------------------------
+
+
+class StuckCloudFormation:
+    """A CloudFormation whose stack never leaves ``CREATE_IN_PROGRESS``."""
+
+    def __init__(self) -> None:
+        self._polls = 0
+
+    def create_stack(self, **_: Any) -> None:
+        pass
+
+    def describe_stacks(self, **_: Any) -> dict[str, Any]:
+        self._polls += 1
+        assert self._polls < 5, "still waiting for the stack after its limit"
+        status = "CREATE_IN_PROGRESS"
+        return {"Stacks": [{"StackName": stack.STACK, "StackStatus": status}]}
+
+    def get_paginator(self, operation: str) -> Any:
+        event = {
+            "LogicalResourceId": "InputBucket",
+            "ResourceType": "AWS::S3::Bucket",
+            "ResourceStatus": "CREATE_FAILED",
+            "ResourceStatusReason": "the name is taken",
+            "Timestamp": 1,
+        }
+        page = {
+            "describe_stacks": {"Stacks": [{"StackName": stack.STACK}]},
+            "describe_stack_events": {"StackEvents": [event]},
+        }[operation]
+        return SimpleNamespace(paginate=lambda **_: [page])
+
+
+def test_a_stack_that_never_finishes_ends_the_run_with_the_reason():
+    cloudformation = StuckCloudFormation()
+    session = SimpleNamespace(client=lambda _: cloudformation)
+    with pytest.raises(stack.DeployError) as raised:
+        stack.create(session, limit=0.1)
+    message = str(raised.value)
+    assert "still CREATE_IN_PROGRESS after 0.1 s" in message
+    assert "InputBucket (AWS::S3::Bucket): the name is taken" in message
+
+
+def test_reading_many_resources_creates_one_client_for_each_service(monkeypatch):
+    kind = "AWS::SQS::Queue"
+    queues = [resources.Resource("s", f"Queue{n}", kind, "", {}) for n in range(20)]
+    created = []
+    session = SimpleNamespace(client=created.append)
+    monkeypatch.setattr(resources, "declared", lambda _: queues)
+    monkeypatch.setitem(resources.READERS, kind, lambda client, _: client("sqs"))
+    assert resources.missing(session) == []
+    assert created == ["sqs"]
+
+
 # --- a call from the emulator to a handler -------------------------------------
 
 HANDLER = """
@@ -301,6 +364,13 @@ def test_one_call_can_be_made_to_fail(host):
     worker.fail_next("t#Reader", "the disk is full")
     with pytest.raises(Exception, match="the disk is full"):
         call("t#Reader", {})
+    assert call("t#Reader", {})["name"] == "reader"
+
+
+def test_a_failure_that_nothing_used_can_be_taken_back(host):
+    worker, call, _ = host
+    worker.fail_next("t#Reader", "the disk is full")
+    assert worker.unused_failures() == ["t#Reader"]
     assert call("t#Reader", {})["name"] == "reader"
 
 
@@ -519,6 +589,55 @@ def test_the_verdict_names_what_failed_and_what_was_not_run(tmp_path):
             "log": ["reading page 2"],
         }
     ]
+
+
+# --- the fixtures every test shares --------------------------------------------
+
+SHARED_FIXTURES = """
+    import importlib.util
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import pytest
+
+    sys.path.insert(0, {tests!r})
+    from harness.worker import Worker
+
+    spec = importlib.util.spec_from_file_location("shared", {tests!r} + "/conftest.py")
+    shared = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shared)
+    no_failure_is_left = shared.no_failure_is_left
+
+    @pytest.fixture(scope="session")
+    def deployment(tmp_path_factory):
+        session = SimpleNamespace(client=lambda service: None)
+        worker = Worker(session, {{}}, {{}}, tmp_path_factory.mktemp("logs"))
+        return SimpleNamespace(worker=worker)
+"""
+LEFTOVER_TEST = """
+    def test_first(deployment):
+        deployment.worker.fail_next("t#Reader", "the disk is full")
+
+    def test_second(deployment):
+        assert deployment.worker.unused_failures() == []
+"""
+
+
+def test_a_failure_that_nothing_used_fails_its_own_test_only(tmp_path):
+    (tmp_path / "conftest.py").write_text(
+        textwrap.dedent(SHARED_FIXTURES).format(tests=str(EMULATOR_TESTS))
+    )
+    (tmp_path / "test_leftover.py").write_text(textwrap.dedent(LEFTOVER_TEST))
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    assert "ERROR at teardown of test_first" in done.stdout, done.stdout + done.stderr
+    assert "nothing called: t#Reader" in done.stdout
+    assert "2 passed, 1 error" in done.stdout
 
 
 # --- the command line ----------------------------------------------------------
