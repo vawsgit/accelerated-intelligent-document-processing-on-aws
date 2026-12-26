@@ -4520,8 +4520,8 @@
     "sourceHash": "2b4342c56fb20c6a"
   },
   "configSchema.extraction.coercion.description": {
-    "message": "Corrige de façon déterministe les incohérences de type ou de format dans le résultat d’extraction avant sa validation : les séparateurs monétaires et de milliers, quelle que soit la convention, dans un champ numérique; les dates avec mois en toutes lettres et les dates numériques non ambiguës dans un champ « format : date »; les chaînes de type booléen dans un champ booléen. Ne coûte rien (aucun appel de modèle) et chaque modification est consignée dans les métadonnées de la section. S’applique à l’extraction Simple seulement (l’extraction Avancée convertit déjà au moyen de son modèle généré); elle n’est donc affichée que lorsque le mode d’extraction est « simple ».",
-    "sourceHash": "78bdde603da6025a"
+    "message": "Corrige de façon déterministe les incohérences de type ou de format dans le résultat d’extraction avant sa validation : les séparateurs monétaires et de milliers, quelle que soit la convention, dans un champ numérique; les dates avec mois en toutes lettres et les dates numériques non ambiguës dans un champ « format : date »; les chaînes de type booléen dans un champ booléen. Ne coûte rien (aucun appel de modèle) et chaque modification est consignée dans les métadonnées de la section. S’applique aux extractions Simple et Externe (l’extraction Avancée convertit déjà au moyen de son modèle généré); ce réglage est donc masqué lorsque le mode d’extraction est « advanced ».",
+    "sourceHash": "f6f8313018b54826"
   },
   "configSchema.extraction.coercion.enabled.description": {
     "message": "Corriger les incohérences de type ou de format avant la validation. Activé par défaut, car l’autre possibilité est qu’une valeur du mauvais type soit stockée. DÉSACTIVEZ cette option pour conserver la sortie du modèle exactement telle qu’elle a été renvoyée; la validation (si elle est activée) signalera alors simplement les incohérences au lieu de les corriger.",
@@ -4791,6 +4791,46 @@
     "message": "Extrait des attributs structurés de chaque section. L’extraction par LLM est sautée pour toute section dont la classe ne définit aucun attribut dans le schéma de document (un résultat d’extraction vide est enregistré).",
     "sourceHash": "0f6a755c5ac4bdac"
   },
+  "configSchema.extraction.external.contractVersion.description": {
+    "message": "Version du contrat de demande et de réponse que l’agent respecte.",
+    "sourceHash": "24d6a528707bdf45"
+  },
+  "configSchema.extraction.external.contractVersion.title": {
+    "message": "Version du contrat",
+    "sourceHash": "0097fc6898a37575"
+  },
+  "configSchema.extraction.external.description": {
+    "message": "L’agent qui extrait chaque section lorsque le mode d’extraction est « external ». Il doit respecter le contrat d’extraction externe. La solution vérifie et stocke ce qu’il renvoie, puis en calcule le coût et le score de confiance.",
+    "sourceHash": "35ee6135b3a784f2"
+  },
+  "configSchema.extraction.external.longRunPageThreshold.description": {
+    "message": "Les sections qui comptent au moins ce nombre de pages sont extraites en arrière-plan : l’agent écrit sa réponse dans Amazon S3 et le flux de travail l’attend, par défaut jusqu’à 2 heures. La valeur 0 signifie jamais; l’agent doit alors répondre pour chaque section en environ 14 minutes. L’agent doit prendre en charge les exécutions en arrière-plan. [En savoir plus](https://aws-solutions-library-samples.github.io/accelerated-intelligent-document-processing-on-aws/external-extraction/extract-large-sections/)",
+    "sourceHash": "55a6b8b370ad39ec"
+  },
+  "configSchema.extraction.external.longRunPageThreshold.title": {
+    "message": "Exécution en arrière-plan à partir de ce nombre de pages",
+    "sourceHash": "2f3c4be533bf555a"
+  },
+  "configSchema.extraction.external.qualifier.description": {
+    "message": "Obligatoire. Nom du point de terminaison de l’environnement d’exécution à appeler, qui détermine la version de l’agent. DEFAULT suit la version la plus récente; les résultats peuvent donc changer lorsque le propriétaire de l’agent effectue un déploiement.",
+    "sourceHash": "64a6399575d5d351"
+  },
+  "configSchema.extraction.external.qualifier.title": {
+    "message": "Point de terminaison de l’agent",
+    "sourceHash": "1375264b6f68ea0c"
+  },
+  "configSchema.extraction.external.runtimeArn.description": {
+    "message": "Obligatoire. ARN de l’environnement d’exécution AgentCore de l’agent, dans ce compte et cette région. Le nom de l’environnement d’exécution doit commencer par GENAIIDP_, car la solution n’est autorisée à en appeler aucun autre.",
+    "sourceHash": "2f0f023b161d4fc6"
+  },
+  "configSchema.extraction.external.runtimeArn.title": {
+    "message": "ARN de l’environnement d’exécution de l’agent",
+    "sourceHash": "75e830add621d7ea"
+  },
+  "configSchema.extraction.external.sectionLabel": {
+    "message": "Paramètres de l’agent externe",
+    "sourceHash": "f92d76db8a5c3b90"
+  },
   "configSchema.extraction.forcedTool.description": {
     "message": "Application du schéma au mieux : envoyer le schéma de document au modèle sous la forme d’un outil qu’il doit appeler, au lieu de le décrire dans l’invite. Le modèle peut quand même répondre en texte libre, qui est alors lu comme d’habitude. Pour une réponse garantie conforme au schéma sur les modèles Claude, utilisez plutôt Application du schéma : sorties structurées; là où celle-ci s’applique, elle remplace l’outil forcé pour cette requête. EXPÉRIMENTAL et désactivé par défaut : cette option contraint la FORME de la réponse, pas l’exactitude des valeurs qu’elle contient. Les modèles joints au moyen d’un point d’ancrage Lambda personnalisé ou de la voie GPT-5.x, ainsi que Claude Sonnet 5.5 et Opus 5.5, ne peuvent pas l’utiliser et se rabattent automatiquement sur l’invite. S’applique à l’extraction Simple seulement (l’extraction Avancée envoie déjà un schéma d’outil); elle n’est donc affichée que lorsque le mode d’extraction est « simple ». [En savoir plus](https://aws-solutions-library-samples.github.io/accelerated-intelligent-document-processing-on-aws/schema-enforcement/)",
     "sourceHash": "735a3776bee8c2d4"
@@ -4912,12 +4952,16 @@
     "sourceHash": "908523b62dba0322"
   },
   "configSchema.extraction.mode.description": {
-    "message": "Le mode Simple est rapide et économique, et convient le mieux aux documents courts. Le mode Avancé est le moteur robuste pour les documents volumineux, les grands tableaux et l’exhaustivité, et affiche ci-dessous les paramètres d’extraction avancée; il est recommandé avec les modèles Anthropic Claude.",
-    "sourceHash": "46ba4307fe458686"
+    "message": "Le mode Simple est rapide et économique, et convient le mieux aux documents courts. Le mode Avancé est le moteur robuste pour les documents volumineux, les grands tableaux et l’exhaustivité, et affiche ci-dessous les paramètres d’extraction avancée; il est recommandé avec les modèles Anthropic Claude. Le mode Externe envoie chaque section à un agent que vous hébergez sur Amazon Bedrock AgentCore Runtime et que vous désignez ci-dessous dans les paramètres de l’agent externe; les paramètres de modèle et d’invite ne s’appliquent alors pas. Non disponible dans AWS GovCloud (US). [En savoir plus](https://aws-solutions-library-samples.github.io/accelerated-intelligent-document-processing-on-aws/external-extraction/)",
+    "sourceHash": "d68b84f4a9e4941d"
   },
   "configSchema.extraction.mode.enum.advanced": {
     "message": "Avancé - fragmenté, pour les documents volumineux",
     "sourceHash": "faf7d3ef956948e1"
+  },
+  "configSchema.extraction.mode.enum.external": {
+    "message": "Externe - votre propre agent sur AgentCore",
+    "sourceHash": "972b38359ffa7857"
   },
   "configSchema.extraction.mode.enum.simple": {
     "message": "Simple - une seule passe (par défaut)",
@@ -5172,8 +5216,8 @@
     "sourceHash": "1f3c67eb301ccce2"
   },
   "configSchema.extraction.validation.description": {
-    "message": "Valide le résultat d’extraction par rapport au schéma JSON complet de la classe (notamment les mots-clés « format » comme date, email ou uuid, que la validation de type du modèle n’applique pas) et, au besoin, soumet les champs en échec à un modèle plus puissant par escalade. S’applique à l’extraction Simple ET à l’extraction Avancée. Activé par défaut avec l’action en cas d’échec « warn », qui n’ajoute aucun coût d’inférence.",
-    "sourceHash": "238c725082340967"
+    "message": "Valide le résultat d’extraction par rapport au schéma JSON complet de la classe (notamment les mots-clés « format » comme date, email ou uuid, que la validation de type du modèle n’applique pas) et, au besoin, soumet les champs en échec à un modèle plus puissant par escalade. S’applique à tous les modes d’extraction; dans l’extraction Externe, « escalate » agit comme « warn », car aucun modèle d’extraction n’est appelé. Activé par défaut avec l’action en cas d’échec « warn », qui n’ajoute aucun coût d’inférence.",
+    "sourceHash": "758e2cc5bc8d62c3"
   },
   "configSchema.extraction.validation.enabled.description": {
     "message": "Activer la validation complète du résultat d’extraction selon le schéma JSON. En extraction Avancée (agentique), les violations sont d’abord renvoyées à l’agent pour qu’il se corrige; l’extraction Simple n’a pas une telle boucle (redemander au même modèle avec la même invite ne fait surtout qu’obtenir une autre réponse invalide au coût complet) et passe donc directement à l’action en cas d’échec. Les échecs restants sont traités selon l’action en cas d’échec ci-dessous. Activé par défaut : avec l’action en cas d’échec « warn », cette validation est gratuite et ne fait que rendre visible une violation du schéma qui serait autrement silencieuse.",

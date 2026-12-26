@@ -84,6 +84,7 @@ evaluation report,rapport d’évaluation,Noun phrase.
 evaluation results,résultats d’évaluation,Noun phrase.
 extension,extension,"Noun, feminine; an add-on installed into the IDP stack from the extension catalog."
 extension Terraform runner,exécuteur Terraform des extensions,"Noun phrase; the host's container task that applies an extension's Terraform module in the account."
+external agent,agent externe,Noun phrase; an agent the customer hosts that does the extraction.
 extracted data,données extraites,"Noun phrase, plural; feminine. Also the name of a queue setting (Edit, View only, Hidden)."
 extraction results,résultats d’extraction,Noun phrase.
 extraction schema,schéma d’extraction,Noun phrase.

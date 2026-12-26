@@ -2766,7 +2766,7 @@ export const configSchemaMessages = defineMessages({
   'configSchema.extraction.mode.description': {
     id: 'configSchema.extraction.mode.description',
     defaultMessage:
-      'Simple is fast and cheap, best for short documents. Advanced is the robust engine for large documents, big tables and completeness, and shows the Advanced extraction settings below; recommended with Anthropic Claude models.',
+      'Simple is fast and cheap, best for short documents. Advanced is the robust engine for large documents, big tables and completeness, and shows the Advanced extraction settings below; recommended with Anthropic Claude models. External sends each section to an agent you host on Amazon Bedrock AgentCore Runtime, named in the External agent settings below; the model and prompt settings then do not apply. Not available in AWS GovCloud (US). [Learn more](https://aws-solutions-library-samples.github.io/accelerated-intelligent-document-processing-on-aws/external-extraction/)',
     description:
       'Help text under a setting or section heading in the configuration editor (Configuration page), setting extraction.mode. Markdown: text between backticks is code or a stored value, keep it exactly as written.',
   },
@@ -2779,6 +2779,71 @@ export const configSchemaMessages = defineMessages({
     id: 'configSchema.extraction.mode.enum.advanced',
     defaultMessage: 'Advanced - sharded, for large documents',
     description: 'Name of the option "advanced" of a drop-down in the configuration editor (Configuration page), setting extraction.mode.',
+  },
+  'configSchema.extraction.mode.enum.external': {
+    id: 'configSchema.extraction.mode.enum.external',
+    defaultMessage: 'External - your own agent on AgentCore',
+    description: 'Name of the option "external" of a drop-down in the configuration editor (Configuration page), setting extraction.mode.',
+  },
+  'configSchema.extraction.external.description': {
+    id: 'configSchema.extraction.external.description',
+    defaultMessage:
+      "The agent that extracts every section when Extraction mode is ''external''. It must follow the external extraction contract. The solution checks, stores, prices and scores what it returns.",
+    description:
+      'Help text under a setting or section heading in the configuration editor (Configuration page), setting extraction.external. Markdown: text between backticks is code or a stored value, keep it exactly as written.',
+  },
+  'configSchema.extraction.external.sectionLabel': {
+    id: 'configSchema.extraction.external.sectionLabel',
+    defaultMessage: 'External agent settings',
+    description: 'Heading of a section of settings in the configuration editor (Configuration page), setting extraction.external.',
+  },
+  'configSchema.extraction.external.runtimeArn.title': {
+    id: 'configSchema.extraction.external.runtimeArn.title',
+    defaultMessage: 'Agent runtime ARN',
+    description: 'Label of a setting in the configuration editor (Configuration page), setting extraction.external.runtime_arn.',
+  },
+  'configSchema.extraction.external.runtimeArn.description': {
+    id: 'configSchema.extraction.external.runtimeArn.description',
+    defaultMessage:
+      "Required. ARN of the agent''s AgentCore runtime, in this account and Region. The runtime''s name must start with GENAIIDP_, because the solution has permission to call no other runtime.",
+    description:
+      'Help text under a setting or section heading in the configuration editor (Configuration page), setting extraction.external.runtime_arn. Markdown: text between backticks is code or a stored value, keep it exactly as written.',
+  },
+  'configSchema.extraction.external.qualifier.title': {
+    id: 'configSchema.extraction.external.qualifier.title',
+    defaultMessage: 'Agent endpoint',
+    description: 'Label of a setting in the configuration editor (Configuration page), setting extraction.external.qualifier.',
+  },
+  'configSchema.extraction.external.qualifier.description': {
+    id: 'configSchema.extraction.external.qualifier.description',
+    defaultMessage:
+      "Required. Name of the runtime endpoint to call, which selects the agent''s version. DEFAULT follows the newest version, so results can change when the agent''s owner deploys.",
+    description:
+      'Help text under a setting or section heading in the configuration editor (Configuration page), setting extraction.external.qualifier. Markdown: text between backticks is code or a stored value, keep it exactly as written.',
+  },
+  'configSchema.extraction.external.contractVersion.title': {
+    id: 'configSchema.extraction.external.contractVersion.title',
+    defaultMessage: 'Contract version',
+    description: 'Label of a setting in the configuration editor (Configuration page), setting extraction.external.contract_version.',
+  },
+  'configSchema.extraction.external.contractVersion.description': {
+    id: 'configSchema.extraction.external.contractVersion.description',
+    defaultMessage: 'Version of the request and response contract that the agent follows.',
+    description:
+      'Help text under a setting or section heading in the configuration editor (Configuration page), setting extraction.external.contract_version. Markdown: text between backticks is code or a stored value, keep it exactly as written.',
+  },
+  'configSchema.extraction.external.longRunPageThreshold.title': {
+    id: 'configSchema.extraction.external.longRunPageThreshold.title',
+    defaultMessage: 'Background run from this many pages',
+    description:
+      'Label of a setting in the configuration editor (Configuration page), setting extraction.external.long_run_page_threshold.',
+  },
+  'configSchema.extraction.external.longRunPageThreshold.description': {
+    id: 'configSchema.extraction.external.longRunPageThreshold.description',
+    defaultMessage:
+      'Sections with at least this many pages are extracted in the background: the agent writes its response to Amazon S3, and the workflow waits for it, by default up to 2 hours. 0 means never, so the agent must answer every section in about 14 minutes. The agent must support background runs. [Learn more](https://aws-solutions-library-samples.github.io/accelerated-intelligent-document-processing-on-aws/external-extraction/extract-large-sections/)',
+    description:
+      'Help text under a setting or section heading in the configuration editor (Configuration page), setting extraction.external.long_run_page_threshold. Markdown: text between backticks is code or a stored value, keep it exactly as written.',
   },
   'configSchema.extraction.promptCache.title': {
     id: 'configSchema.extraction.promptCache.title',
@@ -3143,7 +3208,7 @@ export const configSchemaMessages = defineMessages({
   'configSchema.extraction.coercion.description': {
     id: 'configSchema.extraction.coercion.description',
     defaultMessage:
-      "Deterministically repairs type/format mismatches in the extraction result before it is validated - currency and thousands separators in either convention into a number field, named-month and unambiguous numeric dates into a ''format: date'' field, boolean-ish strings into a boolean. Costs nothing (no model call) and every change is recorded in the section''s metadata. Applies to Simple extraction only (Advanced already coerces through its generated model), so this is shown only when Extraction mode is ''simple''.",
+      "Deterministically repairs type/format mismatches in the extraction result before it is validated - currency and thousands separators in either convention into a number field, named-month and unambiguous numeric dates into a ''format: date'' field, boolean-ish strings into a boolean. Costs nothing (no model call) and every change is recorded in the section''s metadata. Applies to Simple and External extraction (Advanced already coerces through its generated model), so this is hidden when Extraction mode is ''advanced''.",
     description:
       'Help text under a setting or section heading in the configuration editor (Configuration page), setting extraction.coercion. Markdown: text between backticks is code or a stored value, keep it exactly as written.',
   },
@@ -3197,7 +3262,7 @@ export const configSchemaMessages = defineMessages({
   'configSchema.extraction.validation.description': {
     id: 'configSchema.extraction.validation.description',
     defaultMessage:
-      "Validates the extraction result against the full class JSON Schema (notably ''format'' keywords like date/email/uuid that the model''s type validation does not enforce), and optionally escalates failing fields to a stronger model. Applies to BOTH Simple and Advanced extraction. On by default at Fail Action ''warn'', which adds no inference cost.",
+      "Validates the extraction result against the full class JSON Schema (notably ''format'' keywords like date/email/uuid that the model''s type validation does not enforce), and optionally escalates failing fields to a stronger model. Applies to every Extraction mode; in External extraction ''escalate'' acts as ''warn'', because no extraction model is called. On by default at Fail Action ''warn'', which adds no inference cost.",
     description:
       'Help text under a setting or section heading in the configuration editor (Configuration page), setting extraction.validation. Markdown: text between backticks is code or a stored value, keep it exactly as written.',
   },

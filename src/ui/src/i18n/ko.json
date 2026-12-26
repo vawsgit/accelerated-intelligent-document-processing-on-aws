@@ -2367,6 +2367,62 @@
     "message": "모든 매핑 표시",
     "sourceHash": "2fff39d09ab7745f"
   },
+  "configSchema.extraction.coercion.description": {
+    "message": "검증 전에 추출 결과의 유형 및 형식 불일치를 결정적 방식으로 수정합니다. 통화 기호와 천 단위 구분 기호(두 가지 표기 방식 모두)는 숫자 필드로, 월 이름이 있는 날짜와 모호하지 않은 숫자 날짜는 \"format: date\" 필드로, 부울 형태의 문자열은 부울로 변환합니다. 비용이 들지 않으며(모델 호출 없음) 모든 변경 사항은 섹션의 메타데이터에 기록됩니다. Simple 및 External 추출에 적용됩니다(Advanced는 생성된 모델을 통해 이미 변환함). 따라서 추출 모드가 \"advanced\"이면 숨겨집니다.",
+    "sourceHash": "f6f8313018b54826"
+  },
+  "configSchema.extraction.external.contractVersion.description": {
+    "message": "에이전트가 따르는 요청 및 응답 계약의 버전입니다.",
+    "sourceHash": "24d6a528707bdf45"
+  },
+  "configSchema.extraction.external.contractVersion.title": {
+    "message": "계약 버전",
+    "sourceHash": "0097fc6898a37575"
+  },
+  "configSchema.extraction.external.description": {
+    "message": "추출 모드가 \"external\"일 때 모든 섹션을 추출하는 에이전트입니다. 외부 추출 계약을 따라야 합니다. 솔루션은 에이전트가 반환한 결과를 확인하고 저장하며, 비용과 신뢰도 점수를 계산합니다.",
+    "sourceHash": "35ee6135b3a784f2"
+  },
+  "configSchema.extraction.external.longRunPageThreshold.description": {
+    "message": "페이지 수가 이 값 이상인 섹션은 백그라운드에서 추출됩니다. 에이전트가 Amazon S3에 응답을 쓰고, 워크플로는 기본적으로 최대 2시간 동안 응답을 기다립니다. 0은 사용하지 않음을 의미하며, 이 경우 에이전트는 모든 섹션에 약 14분 이내에 응답해야 합니다. 에이전트가 백그라운드 실행을 지원해야 합니다. [자세히 알아보기](https://aws-solutions-library-samples.github.io/accelerated-intelligent-document-processing-on-aws/external-extraction/extract-large-sections/)",
+    "sourceHash": "55a6b8b370ad39ec"
+  },
+  "configSchema.extraction.external.longRunPageThreshold.title": {
+    "message": "백그라운드 실행 기준 페이지 수",
+    "sourceHash": "2f3c4be533bf555a"
+  },
+  "configSchema.extraction.external.qualifier.description": {
+    "message": "필수입니다. 호출할 런타임 엔드포인트의 이름이며, 이 이름으로 에이전트의 버전이 선택됩니다. DEFAULT는 최신 버전을 따르므로 에이전트 소유자가 배포하면 결과가 달라질 수 있습니다.",
+    "sourceHash": "64a6399575d5d351"
+  },
+  "configSchema.extraction.external.qualifier.title": {
+    "message": "에이전트 엔드포인트",
+    "sourceHash": "1375264b6f68ea0c"
+  },
+  "configSchema.extraction.external.runtimeArn.description": {
+    "message": "필수입니다. 이 계정 및 리전에 있는 에이전트의 AgentCore 런타임 ARN입니다. 솔루션에는 다른 런타임을 호출할 권한이 없으므로 런타임 이름은 GENAIIDP_로 시작해야 합니다.",
+    "sourceHash": "2f0f023b161d4fc6"
+  },
+  "configSchema.extraction.external.runtimeArn.title": {
+    "message": "에이전트 런타임 ARN",
+    "sourceHash": "75e830add621d7ea"
+  },
+  "configSchema.extraction.external.sectionLabel": {
+    "message": "외부 에이전트 설정",
+    "sourceHash": "f92d76db8a5c3b90"
+  },
+  "configSchema.extraction.mode.description": {
+    "message": "Simple은 빠르고 저렴하며 짧은 문서에 가장 적합합니다. Advanced는 대용량 문서, 큰 테이블, 완전성을 위한 강력한 엔진이며 아래에 Advanced 추출 설정을 표시합니다. Anthropic Claude 모델과 함께 사용하는 것이 좋습니다. External은 Amazon Bedrock AgentCore Runtime에서 직접 호스팅하는 에이전트로 각 섹션을 보냅니다. 이 에이전트는 아래의 외부 에이전트 설정에서 지정하며, 이때 모델 및 프롬프트 설정은 적용되지 않습니다. AWS GovCloud (US)에서는 사용할 수 없습니다. [자세히 알아보기](https://aws-solutions-library-samples.github.io/accelerated-intelligent-document-processing-on-aws/external-extraction/)",
+    "sourceHash": "d68b84f4a9e4941d"
+  },
+  "configSchema.extraction.mode.enum.external": {
+    "message": "External - AgentCore의 자체 에이전트",
+    "sourceHash": "972b38359ffa7857"
+  },
+  "configSchema.extraction.validation.description": {
+    "message": "추출 결과를 클래스의 전체 JSON 스키마에 대해 검증하고(특히 모델의 유형 검증이 적용하지 않는 date, email, uuid 등의 \"format\" 키워드), 필요한 경우 실패한 필드를 더 강력한 모델로 에스컬레이션합니다. 모든 추출 모드에 적용됩니다. External 추출에서는 추출 모델이 호출되지 않으므로 \"escalate\"가 \"warn\"으로 작동합니다. 기본적으로 실패 시 작업 \"warn\"으로 켜져 있으며 추론 비용이 추가되지 않습니다.",
+    "sourceHash": "758e2cc5bc8d62c3"
+  },
   "configuration.bdaSync.activateBody": {
     "message": "버전 <strong>{profile}</strong>을(를) 활성화하면 먼저 IDP 문서 클래스를 {service}의 블루프린트로 동기화한 다음 활성 구성 프로필로 설정합니다.",
     "sourceHash": "d7c26447133433d7"
@@ -3050,6 +3106,10 @@
   "configuration.promptPreview.extractionDowngraded": {
     "message": "통합 신뢰도가 구성되어 있지만 이 클래스는 목록 필드를 선언하므로(다중 인스턴스 클래스의 instances 배열 포함) 백엔드는 이 클래스의 섹션에 여기 표시된 일반 추출 프롬프트({setting})를 보내고 신뢰도는 별도 패스에서 점수를 매깁니다. Simple + 통합 모드에서는 목록 행이 알림 없이 누락됩니다. 이 클래스에서 1S-TopK를 유지하려면 목록이 완전하게 반환되는지 확인한 후 클래스에 {snippet}을(를) 설정하세요.",
     "sourceHash": "eec9fdb10c6ef2be"
+  },
+  "configuration.promptPreview.extractionExternal": {
+    "message": "외부 에이전트가 각 섹션을 추출하고 자체 프롬프트를 작성하므로 미리 볼 추출 프롬프트가 없습니다. 에이전트는 클래스 스키마와 페이지 이미지 및 텍스트의 위치를 받습니다.",
+    "sourceHash": "cee5c29a6e229449"
   },
   "configuration.promptPreview.extractionIntegrated": {
     "message": "통합 신뢰도 모드: 추출 + 신뢰도 템플릿을 표시합니다(한 번의 추론으로 값과 신뢰도를 출력).",
@@ -6615,6 +6675,10 @@
     "message": "처리 보고서를 사용할 수 없음",
     "sourceHash": "916792c6e8028658"
   },
+  "documents.processingReport.outcome.agent": {
+    "message": "에이전트",
+    "sourceHash": "11b39c93777e8f1f"
+  },
   "documents.processingReport.outcome.agentic": {
     "message": "에이전트 방식 추출",
     "sourceHash": "d8b7f1b5c2781b04"
@@ -6634,6 +6698,14 @@
   "documents.processingReport.outcome.dataExtracted": {
     "message": "추출된 데이터",
     "sourceHash": "81ba10cea74f327d"
+  },
+  "documents.processingReport.outcome.external": {
+    "message": "외부 에이전트 추출",
+    "sourceHash": "0dbbd4587b882fad"
+  },
+  "documents.processingReport.outcome.externalTimed": {
+    "message": "외부 에이전트 추출 · {seconds}초",
+    "sourceHash": "e88716889f67f749"
   },
   "documents.processingReport.outcome.failed": {
     "message": "실패",
@@ -6658,6 +6730,10 @@
   "documents.processingReport.outcome.methodAgenticWithParser": {
     "message": "에이전트 방식 + 테이블 파서",
     "sourceHash": "e1686071a623271c"
+  },
+  "documents.processingReport.outcome.methodExternal": {
+    "message": "외부 에이전트",
+    "sourceHash": "41883df464c66e5e"
   },
   "documents.processingReport.outcome.methodStandard": {
     "message": "표준",

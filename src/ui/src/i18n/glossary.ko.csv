@@ -90,6 +90,7 @@ evaluation report,평가 보고서,Noun phrase.
 evaluation results,평가 결과,Noun phrase.
 extension,확장 기능,Noun (feature-platform extension).
 extension Terraform runner,확장 기능 Terraform 실행기,Noun phrase; the host's container task that applies an extension's Terraform module in the account.
+external agent,외부 에이전트,Noun phrase; an agent the customer hosts that does the extraction.
 extracted data,추출된 데이터,"Noun phrase. Also the name of a queue setting (Edit, View only, Hidden)."
 extraction,추출,Noun (pipeline step).
 extraction results,추출 결과,Noun phrase.
