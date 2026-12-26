@@ -846,6 +846,25 @@ Start at the [Benchmarking Guide](./benchmarking/index.md); read
 [`run-benchmarks`](https://github.com/aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws/blob/develop/.claude/skills/run-benchmarks/SKILL.md)
 procedure before running one.
 
+## Optional: check a structural change on your machine
+
+[`scripts/aws-emulator/`](https://github.com/aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws/blob/develop/scripts/aws-emulator/README.md)
+deploys this checkout's templates to [AWS's emulator](https://github.com/aws/aws-emulator)
+in Docker and runs documents through the real workflow and Lambda handlers, with no AWS
+account. It can help after you change an event, a queue, a workflow state, a connection in a
+template, or a value that one step writes and another reads:
+
+```bash
+make -f scripts/aws-emulator/Makefile emulator-setup                 # once
+make -f scripts/aws-emulator/Makefile emulator-test ONLY=processing  # one theme
+```
+
+It is optional. No CI job and no gate runs it, and no change is required to update its tests.
+The emulator does not run container images, so a pass proves nothing about a function's image
+or its packages, and does not replace `make images-smoke` or the
+[integration smoke suite](#5-integration-smoke-suite-ci-only). The README lists what the tests
+cover, how to read a failure and how to add a test.
+
 ## Where results are recorded
 
 A test that leaves no record cannot be cited later, so three of the layers above
