@@ -47,6 +47,7 @@ from gpt_request_parts_cli import (
     only_allowed_calls,
     rebuild_request,
 )
+from PIL import Image
 
 RUNTIME = f"https://bedrock-runtime.{REGION}.amazonaws.com/openai/v1/responses"
 MANTLE = f"https://bedrock-mantle.{REGION}.api.aws/openai/v1/responses"
@@ -60,9 +61,11 @@ ROUTES: dict[str, tuple[str | None, str, str | None]] = {
     "Responses, US profile, detail low": (RUNTIME, "us.", "low"),
     "Responses, US profile, cleaned pages, detail high": (RUNTIME, "us.", "high"),
     "Responses, US profile, PDF file": (RUNTIME, "us.", None),
+    "Converse, US profile, cleaned pages with a margin": (None, "us.", None),
 }
 SIGNING_NAMES = {RUNTIME: "bedrock", MANTLE: "bedrock-mantle"}
 MAX_TOKENS = 128_000
+BLOCK = 32
 FILE_KINDS = {
     b"\xff\xd8": "image/jpeg",
     b"\x89PNG": "image/png",
@@ -76,7 +79,13 @@ def converse(session: boto3.Session, model_id: str, pages: list[bytes]):
         config=Config(read_timeout=780, retries={"total_max_attempts": 1}),
     )
     content: list[Any] = [
-        {"image": {"format": "jpeg", "source": {"bytes": page}}} for page in pages
+        {
+            "image": {
+                "format": "png" if page.startswith(b"\x89PNG") else "jpeg",
+                "source": {"bytes": page},
+            }
+        }
+        for page in pages
     ]
     try:
         response = client.converse(
@@ -159,6 +168,21 @@ def responses(
     )
 
 
+def add_margin(page: bytes) -> bytes:
+    """Add white pixels at the right and bottom until both sides divide by 32.
+
+    The model reads an image in blocks of 32 x 32 pixels. The idea under test is
+    that Bedrock resizes a page that does not fit them, which makes it larger.
+    """
+    image = Image.open(io.BytesIO(page)).convert("RGB")
+    width, height = (-(-side // BLOCK) * BLOCK for side in image.size)
+    larger = Image.new("RGB", (width, height), "white")
+    larger.paste(image, (0, 0))
+    output = io.BytesIO()
+    larger.save(output, "PNG")
+    return output.getvalue()
+
+
 def first_page(files: list[bytes]) -> list[bytes]:
     """Return the first page image, or a PDF file with only the first page."""
     if not files[0].startswith(b"%PDF"):
@@ -227,6 +251,8 @@ def main() -> None:
             with ThreadPoolExecutor() as pool:
                 blocks = pool.map(clean, page_blocks)
                 files[route] = [b["image"]["source"]["bytes"] for b in blocks]
+        if "margin" in route:
+            files[route] = [add_margin(page) for page in files[route]]
         if "PDF" in route:
             files[route] = [args.pdf.read_bytes()]
     first = {route: first_page(data) for route, data in files.items()}
