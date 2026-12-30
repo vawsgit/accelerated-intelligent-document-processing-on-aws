@@ -15,11 +15,15 @@ pages with the hook in gpt_clean_pages_hook. It then sends the whole request, it
 text, its pages and each half of its pages with the text. A refused request is
 sent three times, and an accepted one once, because only an answer has a known cost.
 
+With --compact-pages it sends only the pages, saved as PNG files with a colour
+table. The pixels are the same and the files are smaller.
+
 It reads from S3 and calls Bedrock. Any other AWS call stops it.
 """
 
 import argparse
 import csv
+import io
 import json
 import logging
 import os
@@ -36,6 +40,7 @@ import botocore
 from botocore.client import BaseClient
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from PIL import Image, ImageChops
 
 MODEL_ID = "us.openai.gpt-6.2-sol"
 REGION = "us-east-1"
@@ -108,6 +113,21 @@ def clean(block: dict[str, Any]) -> dict[str, Any]:
     return {"image": {"format": "png", "source": {"bytes": data}}}
 
 
+def compact(block: dict[str, Any]) -> dict[str, Any]:
+    """Return the cleaned page with a colour table, which changes no pixel."""
+    page = Image.open(io.BytesIO(block["image"]["source"]["bytes"])).convert("RGB")
+    colours = page.getcolors(256)
+    if colours is None:
+        raise ValueError("The page has more than 256 colours")
+    table = page.convert("P", palette=Image.Palette.ADAPTIVE, colors=len(colours))
+    output = io.BytesIO()
+    table.save(output, "PNG", optimize=True)
+    stored = Image.open(output).convert("RGB")
+    if ImageChops.difference(stored, page).getbbox() is not None:
+        raise ValueError("The colour table changed the page")
+    return {"image": {"format": "png", "source": {"bytes": output.getvalue()}}}
+
+
 def cost(usage: dict[str, int]) -> float:
     read = sum(usage.get(k, 0) for k in PRICES if k != "outputTokens")
     tier = int(read > LONG_INPUT)
@@ -155,6 +175,7 @@ def main() -> None:
     parser.add_argument("--working-bucket", required=True)
     parser.add_argument("--account", required=True, help="stop on any other account")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--compact-pages", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="send nothing")
     args = parser.parse_args()
     only_allowed_calls()
@@ -194,6 +215,11 @@ def main() -> None:
         "bytes",
         sum(len(p["image"]["source"]["bytes"]) for p in pages),
     )
+    if args.compact_pages:
+        with ThreadPoolExecutor() as pool:
+            pages = list(pool.map(compact, pages))
+        parts = {"compact pages only": ([*pages, {"text": QUESTION}], [])}
+        print("compact", sum(len(p["image"]["source"]["bytes"]) for p in pages))
     for name, (blocks, _) in parts.items():
         print(name, "".join("I" if "image" in block else "T" for block in blocks))
     if args.dry_run:
@@ -203,13 +229,17 @@ def main() -> None:
         "bedrock-runtime",
         config=Config(read_timeout=780, retries={"total_max_attempts": 1}),
     )
-    rows = []
     # One at a time: an accepted whole request costs more than all the parts.
+    whole = (content, system)
+    name, (blocks, instructions) = (
+        next(iter(parts.items())) if args.compact_pages else ("whole request", whole)
+    )
+    rows = []
     for _ in range(REPEATS):
-        rows.append(send(bedrock, "whole request", content, system))
+        rows.append(send(bedrock, name, blocks, instructions))
         if rows[-1]["result"] == "accepted":
             break
-    if rows[-1]["result"] != "accepted":
+    if rows[-1]["result"] != "accepted" and not args.compact_pages:
         with ThreadPoolExecutor() as pool:
             first = list(pool.map(lambda n: send(bedrock, n, *parts[n]), parts))
             refused = [r["request"] for r in first if r["result"] != "accepted"]
