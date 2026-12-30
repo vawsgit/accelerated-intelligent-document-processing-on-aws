@@ -6,6 +6,10 @@ Bedrock refuses this model's requests when the pages are too large as lossless
 images, and the speckle of a scan is most of that size. Cleaning makes the paper
 white, keeps 8 levels of grey, and keeps coloured areas in colour.
 
+A white margin at the right and bottom makes both sides divide by 32, the size of the
+blocks in which the model reads an image. Without it, Bedrock refused 51 cleaned pages
+that it accepts with it, probably because it resizes them and the blur makes them larger.
+
 The cleaning settings are fixed for the paper. Do not tune them on test documents.
 """
 
@@ -23,6 +27,7 @@ GREY_LEVELS = 8
 PAPER_MARGIN = 30  # grey values this close to the paper colour become white
 COLOUR_MARGIN = 30  # channel spread above which a pixel counts as coloured
 COLOUR_STEP = 32
+BLOCK = 32  # pixels
 
 # The accelerator waits 840 s for this function, and cleaning comes out of that time.
 bedrock = boto3.client(
@@ -47,7 +52,7 @@ def clean_grey(grey: Image.Image) -> Image.Image:
 
 
 def clean_page(data: bytes) -> bytes:
-    """Return the page as a PNG with white paper, 8 greys and its coloured areas."""
+    """Return the page as a PNG with white paper, 8 greys, its coloured areas and a margin."""
     page = Image.open(io.BytesIO(data)).convert("RGB")
     red, green, blue = page.split()
     highest = ImageChops.lighter(ImageChops.lighter(red, green), blue)
@@ -63,8 +68,11 @@ def clean_page(data: bytes) -> bytes:
         clean_grey(page.convert("L")).convert("RGB"),
         coloured,
     )
+    width, height = (-(-side // BLOCK) * BLOCK for side in cleaned.size)
+    padded = Image.new("RGB", (width, height), "white")
+    padded.paste(cleaned, (0, 0))
     output = io.BytesIO()
-    cleaned.save(output, "PNG")
+    padded.save(output, "PNG")
     return output.getvalue()
 
 

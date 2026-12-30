@@ -4,8 +4,9 @@ Experiment code for the extraction harness paper. This is not part of the accele
 
 Amazon Bedrock refuses requests to GPT-6.2 Sol when the scanned pages are too large as lossless images. This function
 receives a simple-extraction request from the accelerator, cleans each page image, and sends the request to the model.
-Cleaning makes the paper white, keeps 8 levels of grey, and keeps coloured areas in colour. The page size does not
-change.
+Cleaning makes the paper white, keeps 8 levels of grey, and keeps coloured areas in colour. The content of the page is
+not resized. A white margin of at most 31 pixels at the right and bottom makes both sides divide by 32, the size of the
+blocks in which the model reads an image.
 
 The cleaning settings are the constants at the top of `src/index.py`. They are fixed for the paper.
 
