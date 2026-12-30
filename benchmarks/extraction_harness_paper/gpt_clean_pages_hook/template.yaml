@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Experiment code for the extraction harness paper. A LambdaHook that cleans the
+  page images of a simple-extraction request and sends it to GPT-6.2 Sol.
+
+Parameters:
+  WorkingBucket:
+    Type: String
+    Description: Working bucket of the accelerator stack (resource WorkingBucket)
+  KmsKeyArn:
+    Type: String
+    Description: ARN of the accelerator stack's encryption key
+  # No default: the solution profile check reads a default model ID as a model that
+  # the accelerator offers.
+  TargetModelId:
+    Type: String
+    Description: us.openai.gpt-6.2-sol
+  ReasoningEffort:
+    Type: String
+    Default: low
+    AllowedValues: [none, low, medium, high, xhigh, max]
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+
+Resources:
+  HookFunction:
+    Type: AWS::Serverless::Function
+    # src/Makefile installs Pillow with uv: SAM's own pip step finds no usable wheel.
+    Metadata:
+      BuildMethod: makefile
+    # checkov:skip=CKV_AWS_173: "Environment variables hold a model ID and an effort level only"
+    # checkov:skip=CKV_AWS_116: "DLQ not required - the accelerator calls it synchronously and handles the failure"
+    # checkov:skip=CKV_AWS_117: "No VPC access required - the function calls S3 and Bedrock only"
+    # checkov:skip=CKV_AWS_115: "No reserved concurrency required - experiment runs only"
+    Properties:
+      FunctionName: GENAIIDP-paper-gpt-6-2-sol-clean
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: index.lambda_handler
+      CodeUri: src/
+      Timeout: 900
+      MemorySize: 4096
+      Environment:
+        Variables:
+          TARGET_MODEL_ID: !Ref TargetModelId
+          EFFORT: !Ref ReasoningEffort
+      LoggingConfig:
+        LogGroup: !Ref HookFunctionLogGroup
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${WorkingBucket}/temp/lambdahook/*"
+            - Effect: Allow
+              Action: kms:Decrypt
+              Resource: !Ref KmsKeyArn
+            - Effect: Allow
+              Action: bedrock:InvokeModel
+              Resource:
+                - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/openai.gpt-6.2-sol"
+                - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${TargetModelId}"
+                - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default"
+            # Lambda recreates a deleted log group on its next log delivery, with no
+            # retention and no key. Denying the create keeps it deleted.
+            - Effect: Deny
+              Action: logs:CreateLogGroup
+              Resource:
+                - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${HookFunctionLogGroup}"
+                - !GetAtt HookFunctionLogGroup.Arn
+
+  HookFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      KmsKeyId: !Ref KmsKeyArn
+      LogGroupName: !Sub "/${AWS::StackName}/lambda/HookFunction"
+      RetentionInDays: !Ref LogRetentionDays
+
+Outputs:
+  HookArn:
+    Description: Set extraction.model_lambda_hook_arn to this value
+    Value: !GetAtt HookFunction.Arn

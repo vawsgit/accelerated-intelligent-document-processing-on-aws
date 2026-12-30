@@ -123,6 +123,9 @@ IMAGE_BOOTSTRAP_EXEMPT: dict[str, str] = {
 #: by two predicates (it is not a nested stack of the root template, and no publisher
 #: component builds it), and the list is closed against content-based discovery.
 TEMPLATES_NOT_IN_PUBLISH: dict[str, str] = {
+    "benchmarks/extraction_harness_paper/gpt_clean_pages_hook/template.yaml": (
+        "experiment code for the extraction harness paper, deployed by hand"
+    ),
     "notebooks/examples/demo-lambda/template.yml": (
         "a notebook's example Lambda, deployed by the notebook user from the notebook"
     ),

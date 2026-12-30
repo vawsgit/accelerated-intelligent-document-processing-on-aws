@@ -149,6 +149,8 @@ TEMPLATES = [
     "samples/lambda-hook-inference/GENAIIDP-mistral-ocr-hook/template.yaml",
     "samples/lambda-hook-inference/GENAIIDP-cohere-parse-hook/template.yaml",
     "samples/lambda-hook-inference/GENAIIDP-w2-copy-consistency/template.yaml",
+    # Experiment code for the extraction harness paper, deployed by hand.
+    "benchmarks/extraction_harness_paper/gpt_clean_pages_hook/template.yaml",
     # Throwaway verification fixture (make verify-idp-federation). Included so
     # an interrupted run cannot leave a never-expiring log group behind.
     "scripts/security/live_checks/oidc_provider/template.yaml",

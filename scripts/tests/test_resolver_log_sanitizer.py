@@ -199,6 +199,11 @@ UNCOVERED_LAMBDA_TREES: dict[str, tuple[str, int]] = {
         0,
     ),
     "notebooks/examples": ("a notebook example, not part of any deployed stack", 1),
+    "benchmarks/extraction_harness_paper/gpt_clean_pages_hook": (
+        "experiment code for the extraction harness paper, deployed by hand; it logs "
+        "sizes and token counts, never the event",
+        0,
+    ),
 }
 
 # Per member, the two structural facts an "out of scope" reason is most tempted to
@@ -264,6 +269,10 @@ TREE_INDEPENDENCE: dict[str, dict[str, bool]] = {
         "notBuiltWithMainStack": True,
     },
     "notebooks/examples": {
+        "notDeployedByParent": True,
+        "notBuiltWithMainStack": True,
+    },
+    "benchmarks/extraction_harness_paper/gpt_clean_pages_hook": {
         "notDeployedByParent": True,
         "notBuiltWithMainStack": True,
     },

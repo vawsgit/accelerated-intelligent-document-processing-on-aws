@@ -154,6 +154,9 @@ CMK_TEMPLATES = [
     # passed by template.yaml; its custom-resource handlers have their own groups
     # (#2626).
     "nested/bedrockkb/template.yaml",
+    # Experiment code for the extraction harness paper. Takes the accelerator
+    # stack's key ARN as a mandatory parameter.
+    "benchmarks/extraction_harness_paper/gpt_clean_pages_hook/template.yaml",
 ]
 
 # Nested stacks of the main deployment whose key parameter is OPTIONAL
